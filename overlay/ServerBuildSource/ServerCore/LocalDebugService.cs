@@ -8,6 +8,10 @@ internal sealed class LocalDebugService
     public LocalDebugService(LocalRuntime runtime) { this.runtime = runtime; }
     public object Handle(string method, string path, uint? queryUid, string? jsonBody)
     {
+        // Bot management remains available through the separate maintenance tools.
+        if (!LocalContentPackages.LocalToolsEnabled && path is not
+            ("/debug/bots" or "/debug/bots/opponents" or "/debug/bots/generate" or "/debug/bots/configure"))
+            return Failure("调试工具模组未启用");
         switch(method + " " + path)
         {
             case "GET /debug/bots": return runtime.Router.Bots.Summary();
@@ -81,13 +85,8 @@ internal sealed class LocalDebugService
                 if(p.ActiveStage!=null)return Failure("请先结束当前战斗，再修改等级");
                 if(p.TrainingSlots.Values.Any(x=>x.CardSequence!=0))return Failure("请先结束或领取修炼，再修改存档等级");
                 wanted=Math.Clamp(wanted,1,ProgressionRules.PlayerMax(runtime.Catalog));
-                uint old=p.Level;p.Level=wanted;
-                // EXP is cumulative, not progress within the current level. Keep valid progress on a no-op.
-                uint floor=ProgressionRules.PlayerFloor(runtime.Catalog,wanted);
-                uint next=ProgressionRules.PlayerFloor(runtime.Catalog,wanted+1);
-                p.Exp=old==wanted && p.Exp>=floor && p.Exp<next?p.Exp:floor;
-                p.Stamina=Math.Min(p.Stamina,runtime.Catalog.StaminaMax(p.Level));
-                p.SkillPoint=Math.Min(p.SkillPoint??0,runtime.Catalog.SkillPointMax(p));
+                uint old=p.Level;
+                ProgressionRules.SetPlayerLevel(runtime.Catalog,p,wanted);
                 runtime.Store.Save();
                 return Json(new {ok=true,level=p.Level,previousLevel=old,exp=p.Exp,message=$"存档等级 {old} → {p.Level}（累计经验 {p.Exp}）"});
             }

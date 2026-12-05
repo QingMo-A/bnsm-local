@@ -59,6 +59,7 @@ internal sealed partial class LocalBotWorld
     private readonly GameCatalog catalog;
     private readonly World world;
     private readonly LocalBotBuilder builder;
+    private readonly bool manualPopulationOnly;
     /// <summary>ambient-chat.json 里配的初始班子（uid / 昵称 / 聊天人格）。</summary>
     private readonly List<(uint Uid,string Name,List<string> Topics)> cast;
     internal const int MaximumPopulation=100;
@@ -80,19 +81,26 @@ internal sealed partial class LocalBotWorld
         ["stage","equipment","gold","stamina"],
         ["gem","materials","skill","social"],
     ];
-    public LocalBotWorld(string root,string directory,GameCatalog catalog,IReadOnlyList<LocalPlayer> humans)
+    public LocalBotWorld(string root,string directory,GameCatalog catalog,IReadOnlyList<LocalPlayer> humans, bool manualPopulationOnly=false)
     {
+        this.manualPopulationOnly = manualPopulationOnly;
         this.catalog=catalog;builder=new(catalog);path=Path.Combine(directory,"bot-world.json");
         rootDirectory=root;
         cast=LoadCast(root);
         world=File.Exists(path)?JsonSerializer.Deserialize<World>(File.ReadAllText(path))??throw new InvalidDataException("Empty bot world"):new();
         if(world.Schema!=1 || world.Bots.Count>MaximumPopulation || world.Bots.Select(x=>x.Uid).Distinct().Count()!=world.Bots.Count ||
             world.Bots.Any(x=>x.Uid<900000 || humans.Any(h=>h.Uid==x.Uid) || x.Profile.Uid!=x.Uid))throw new InvalidDataException("Invalid saved bot identities");
-        bool changed=false;
+        bool changed=manualPopulationOnly &&
+            (world.Settings.AutomaticPopulation || world.Settings.DesiredPopulation != world.Bots.Count);
+        if (manualPopulationOnly)
+        {
+            world.Settings.AutomaticPopulation = false;
+            world.Settings.DesiredPopulation = world.Bots.Count;
+        }
         // 旧存档没有 Topics：先补人格再做校验，否则校验会看到半初始化的花名册。
         foreach(var bot in world.Bots)if(bot.Topics.Count==0) {bot.Topics=TopicsFor(bot.Uid);changed=true;}
         foreach(var bot in world.Bots)builder.Validate(bot);
-        if(world.Bots.Count==0)
+        if(!manualPopulationOnly && world.Bots.Count==0)
         {
             // Keep old contact UIDs so friend links and chat history still refer to the same resident.
             foreach(var actor in cast)
@@ -138,6 +146,14 @@ internal sealed partial class LocalBotWorld
 
     public IReadOnlyList<LocalBot> All(){lock(gate)return world.Bots.ToArray();}
     public LocalBot? Find(uint uid){lock(gate)return world.Bots.FirstOrDefault(x=>x.Uid==uid);}
+    internal LocalPlayer? DuelProfile(uint uid)
+    {
+        var bot = Find(uid);
+        if (bot == null) return null;
+        return bot.Profile.CardIds.Any(id => LocalModCardRules.ExcludeCompetitive((int)id))
+            ? builder.Build(bot.Uid, bot.Profile.Nickname, bot.Strength, bot.Style, bot.Seed, bot.CreatedAt, bot.AiStrength).Profile
+            : bot.Profile;
+    }
     public LocalBotWorldSettings Settings {get {lock(gate)return new(){DesiredPopulation=world.Settings.DesiredPopulation,Distribution=world.Settings.Distribution,AutomaticPopulation=world.Settings.AutomaticPopulation,AllowFutureBotChallenges=world.Settings.AllowFutureBotChallenges};}}
     public IReadOnlyList<AmbientWorldChat.Actor> Actors()=>All().Select(b=>new AmbientWorldChat.Actor{Uid=b.Uid,Name=b.Profile.Nickname,Level=b.Profile.Level,CardId=b.Profile.CardIds[0],
         Topics=b.Topics.Count>0?b.Topics:PersonaFor(b.Uid)}).ToArray();
@@ -153,7 +169,7 @@ internal sealed partial class LocalBotWorld
     {
         for(int i=0;i<count;i++)
         {
-            while(humans.Any(h=>h.Uid==world.NextUid)||world.Bots.Any(b=>b.Uid==world.NextUid))world.NextUid=checked(world.NextUid+1);
+            while(world.NextUid==LocalQingMoIdentity.Uid||humans.Any(h=>h.Uid==world.NextUid)||world.Bots.Any(b=>b.Uid==world.NextUid))world.NextUid=checked(world.NextUid+1);
             uint id=world.NextUid;world.NextUid=checked(world.NextUid+1);
             string name=FirstNames[RandomNumberGenerator.GetInt32(FirstNames.Length)]+LastNames[RandomNumberGenerator.GetInt32(LastNames.Length)];
             if(world.Bots.Any(b=>b.Profile.Nickname==name))name+="·"+id.ToString()[^3..];
@@ -189,8 +205,9 @@ internal sealed partial class LocalBotWorld
     public IReadOnlyList<LocalBot> Opponents(uint level,string? strength=null)=>All()
         .Where(x=>strength==null||x.Strength==strength)
         .OrderBy(x=>Math.Abs((int)x.Profile.Level-(int)level)).ThenBy(x=>x.Uid).Take(20).ToArray();
-    public object Summary()=>new{ok=true,count=All().Count,settings=Settings,pvpReady=false,factionPvpReady=true,
-        message="势力战已接入人机配装和原版自动战斗；其他PvP模式、主动挑战与自定义操作策略尚未接入。",
+    public object Summary()=>new{ok=true,count=All().Count,settings=Settings,pvpReady=false,factionPvpReady=!manualPopulationOnly,
+        message=manualPopulationOnly ? "独立服只保留服主手动添加的居民。PvP 使用真人卡组。" :
+            "势力战已接入人机配装和原版自动战斗；其他PvP模式、主动挑战与自定义操作策略尚未接入。",
         bots=All().Select(b=>new{uid=b.Uid,name=b.Profile.Nickname,level=b.Profile.Level,strength=b.Strength,aiStrength=b.AiStrength,style=b.Style,b.Revision,tactics=b.Tactics,
             cards=b.Profile.Deck.Select(s=>new{sequence=s,id=b.Profile.CardIds[(int)s-1],level=b.Profile.CardStates[s].Level,
                 equipment=new[]{b.Profile.CardStates[s].WeaponSequence}.Concat(b.Profile.CardStates[s].AccessorySequences).Where(x=>x!=0).Select(x=>b.Profile.EquipmentItems.Single(e=>e.Sequence==x).ItemId),gems=b.Profile.CardStates[s].GemIds})})};
@@ -209,8 +226,8 @@ internal sealed class LocalBotBuilder(GameCatalog catalog)
 {
     private static readonly BscTable.ITEM_SUB_TYPE[] EquipmentSlots=[BscTable.ITEM_SUB_TYPE.ITEM_SUB_TYPE_WEAPON,BscTable.ITEM_SUB_TYPE.ITEM_SUB_TYPE_NECKLACE,BscTable.ITEM_SUB_TYPE.ITEM_SUB_TYPE_EARRING];
     private static readonly int[] SkillIndex=[0,4,1,2,3,5,6];
-    private static readonly BscTable.NUMBER_TYPE[] SkillRanks=[BscTable.NUMBER_TYPE.ACTIVE_SKILL_1_OPEN_GRADE,BscTable.NUMBER_TYPE.ULTIMATE_SKILL_OPEN_GRADE,BscTable.NUMBER_TYPE.PASSIVE_SKILL_1_OPEN_GRADE,BscTable.NUMBER_TYPE.PASSIVE_SKILL_2_OPEN_GRADE,BscTable.NUMBER_TYPE.PASSIVE_SKILL_3_OPEN_GRADE,BscTable.NUMBER_TYPE.PASSIVE_SKILL_4_OPEN_GRADE,BscTable.NUMBER_TYPE.PASSIVE_SKILL_5_OPEN_GRADE];
-    internal LocalBot Build(uint uid,string name,string strength,string style,int seed,ulong created,string? aiStrength=null,uint factionDeck=0,LocalBotBuildTuning? tuning=null)
+    internal static readonly BscTable.NUMBER_TYPE[] SkillRanks=[BscTable.NUMBER_TYPE.ACTIVE_SKILL_1_OPEN_GRADE,BscTable.NUMBER_TYPE.ULTIMATE_SKILL_OPEN_GRADE,BscTable.NUMBER_TYPE.PASSIVE_SKILL_1_OPEN_GRADE,BscTable.NUMBER_TYPE.PASSIVE_SKILL_2_OPEN_GRADE,BscTable.NUMBER_TYPE.PASSIVE_SKILL_3_OPEN_GRADE,BscTable.NUMBER_TYPE.PASSIVE_SKILL_4_OPEN_GRADE,BscTable.NUMBER_TYPE.PASSIVE_SKILL_5_OPEN_GRADE];
+    internal LocalBot Build(uint uid,string name,string strength,string style,int seed,ulong created,string? aiStrength=null,uint factionDeck=0,LocalBotBuildTuning? tuning=null,Func<BscTable.CardData,bool>? cardAllowed=null,IReadOnlyList<BscTable.CardData>? fixedLineup=null)
     {
         int tier=Array.IndexOf(LocalBotWorld.Strengths,strength);if(tier<0||!LocalBotWorld.Styles.Contains(style))throw new ArgumentException("Unknown bot template");
         aiStrength??=strength;
@@ -219,12 +236,16 @@ internal sealed class LocalBotBuilder(GameCatalog catalog)
         uint level=(uint)(tier switch{0=>random.Next(18,41),1=>random.Next(45,71),2=>random.Next(75,96),_=>99});
         level=Math.Min(tuning?.Level??level,ProgressionRules.PlayerMax(catalog));
         var p=new LocalPlayer{Uid=uid,Account="world-bot:"+uid,Nickname=name,Level=level,Exp=ProgressionRules.PlayerFloor(catalog,level),Gold=0,Intro="人机 · "+TierName(strength)+" · "+StyleName(style),DebugFlags=0};
-        int[] roles=style switch{"burst"=>[1,4,2,7,5],"control"=>[3,2,1,5,6],"sustain"=>[3,1,2,6,5],"counter"=>[1,2,3,7,6],_=>[3,1,2,6,7]};
+        bool coordinated=tier>=2&&(tuning==null||tuning.Coordinated);
+        int[] roles=style switch{"burst" when coordinated=>[3,4,2,7,5],"burst"=>[1,4,2,7,5],"control"=>[3,2,1,5,6],"sustain"=>[3,1,2,6,5],"counter"=>[1,2,3,7,6],_=>[3,1,2,6,7]};
+        var lineup=coordinated?new LocalBotLineup(catalog,style):null;
         var selected=new HashSet<int>();
-        foreach(int role in roles)
+        var eligible=catalog.UsableHeroes.Where(c=>!LocalModCardRules.ExcludeCompetitive(c.Id) &&
+            (cardAllowed==null||cardAllowed(c))).ToArray();
+        BscTable.CardData Draft(int role)
         {
             int rankLimit=Math.Min((int)catalog.Numbers[BscTable.NUMBER_TYPE.MAX_CARD_RANK],catalog.ContentValue(BscTable.CONTENT_OPEN_TYPE.CONTENTS_LIMITED_CARD_EVOLVE));
-            var available=catalog.UsableHeroes.Where(c=>LocalCardRegistry.FindExtensionForCard(c.Id)==null&&!selected.Contains(c.EvolveFirstAncestor)&&c.Rank<=rankLimit&&c.Rank<=c.MaxRank&&c.Talent<=BscTable.CARD_TALENT.CARD_TALENT_SSS&&(factionDeck==0||ProtocolRouter.FactionCardAllowed(c,factionDeck))).ToArray();
+            var available=eligible.Where(c=>LocalCardRegistry.FindExtensionForCard(c.Id)==null&&!selected.Contains(c.EvolveFirstAncestor)&&c.Rank<=rankLimit&&c.Rank<=c.MaxRank&&c.Talent<=BscTable.CARD_TALENT.CARD_TALENT_SSS&&(factionDeck==0||ProtocolRouter.FactionCardAllowed(c,factionDeck))).ToArray();
             var pool=available.Where(c=>(int)c.Class==role).ToArray();if(pool.Length==0)pool=available;
             if(pool.Length==0)throw new InvalidDataException("No usable hero for bot faction template");
             int rankTarget=tuning?.Rank??(tier==3?pool.Max(c=>c.Rank):new[]{3,5,8,12}[tier]);
@@ -232,8 +253,13 @@ internal sealed class LocalBotBuilder(GameCatalog catalog)
             if(ordered.Length==0)throw new InvalidDataException("No usable hero for bot class "+role);
             var finalists=ordered.Where(c=>Math.Abs(c.Rank-rankTarget)==Math.Abs(ordered[0].Rank-rankTarget)).ToArray();
             if(tier==3) {var talent=finalists.Max(c=>c.Talent);finalists=finalists.Where(c=>c.Talent==talent).ToArray();}
-            else finalists=finalists.Take(16).ToArray();
-            var card=finalists[random.Next(finalists.Length)];selected.Add(card.EvolveFirstAncestor);p.CardIds.Add((uint)card.Id);
+            else if(!coordinated) finalists=finalists.Take(16).ToArray();
+            return lineup==null?finalists[random.Next(finalists.Length)]:lineup.Pick(finalists,random);
+        }
+        foreach(int role in roles)
+        {
+            var card = fixedLineup == null ? Draft(role) : fixedLineup[p.Deck.Count];
+            selected.Add(card.EvolveFirstAncestor);p.CardIds.Add((uint)card.Id);
             ulong sequence=(ulong)p.CardIds.Count;p.Deck.Add(sequence);
             uint cardLevel=(uint)Math.Min((int)level,ProgressionRules.CardMax(catalog,p,card));
             var state=new LocalCardState{Level=cardLevel,Exp=ProgressionRules.CardFloor(catalog,cardLevel),ActiveSkills=[1,1],PassiveSkills=[1,1,1,1,1]};p.CardStates[sequence]=state;
@@ -251,6 +277,8 @@ internal sealed class LocalBotBuilder(GameCatalog catalog)
             for(int slot=0;slot<3;slot++)
             {
                 var candidates=catalog.Items.Where(x=>x.ItemType==BscTable.ITEM_TYPE.ITEM_TYPE_EQUIPMENT&&x.ItemSubType==EquipmentSlots[slot]&&Fits(x,card,cardLevel)).ToArray();
+                if (fixedLineup != null && candidates.Any(item => item.CardId == card.EvolveFirstAncestor))
+                    candidates = candidates.Where(item => item.CardId == card.EvolveFirstAncestor).ToArray();
                 var item=Choose(candidates,card,style,sequence==1,tier,random);
                 if(item==null)continue;
                 ulong equipment=p.NextEquipmentSequence++;

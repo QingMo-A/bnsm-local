@@ -10,6 +10,94 @@ using USER_PACKET;
 
 public partial class LocalClientProbe
 {
+    private IEnumerator CheckBountyBoard()
+    {
+        const string outputOption = "-bnsm-bounty-output=";
+        const string trialOption = "-bnsm-bounty-trial=";
+        var arguments = Environment.GetCommandLineArgs();
+        string output = arguments.First(argument => argument.StartsWith(outputOption, StringComparison.Ordinal)).Substring(outputOption.Length);
+        var option = arguments.FirstOrDefault(argument => argument.StartsWith(trialOption, StringComparison.Ordinal));
+        int trialId = option == null ? 8691 : int.Parse(option.Substring(trialOption.Length));
+        var checks = new Dictionary<string, object>();
+        float until = Time.realtimeSinceStartup + 55;
+        while (MainController.GetGameSceneController()?.gameSceneType != GAME_SCENE_TYPE.GAME_SCENE_TOWN &&
+            Time.realtimeSinceStartup < until) yield return new WaitForSecondsRealtime(.2f);
+        checks["town"] = MainController.GetGameSceneController()?.gameSceneType == GAME_SCENE_TYPE.GAME_SCENE_TOWN;
+        Dialog.CloseAllSpace();
+        yield return new WaitForSecondsRealtime(.5f);
+        BscEventMissionPopup.DoModal();
+        yield return new WaitForSecondsRealtime(2);
+        var events = UnityEngine.Object.FindObjectOfType<BscEventMissionPopup>();
+        var player = MonoSingleton<MainClient>.Instance.Player;
+        checks["activityEntry"] = events != null && player.mDebugPromotionInfo?.promotionDataList
+            .Any(row => row.Id == LocalStoryChapter.BountyEvent) == true;
+        if (events != null) events.SendMessage("OnClickedMenu", LocalStoryChapter.BountyEvent, SendMessageOptions.RequireReceiver);
+        yield return new WaitForSecondsRealtime(1.6f);
+        var map = UnityEngine.Object.FindObjectOfType<LocalStoryMap>();
+        foreach (string control in new[] { "CloseBounty", "BountyForge", "Owned8694" })
+            checks[control + "Fit"] = StoryMapReceivesInput(StoryMapTarget(map, control + "/Hit"));
+        yield return global::LocalFrame.EndOfFrame();
+        if (map != null)
+        {
+            var capture = ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(Path.Combine(output, "bounty-board.png"), capture.EncodeToPNG());
+            Destroy(capture);
+        }
+        checks["familyPicker"] = ClickStoryMap(map, "BountyFamily/Hit");
+        yield return new WaitForSecondsRealtime(.3f);
+        checks["familyCanBeSelected"] = ClickStoryMap(map, "BountyOption0/Hit");
+        yield return new WaitForSecondsRealtime(.6f);
+        checks["loanButton"] = ClickStoryMap(map, "Loan" + trialId + "/Hit");
+        yield return new WaitForSecondsRealtime(.5f);
+        var notice = UnityEngine.Object.FindObjectsOfType<NoticeDialog>().FirstOrDefault(dialog => !dialog.GonnaHide &&
+            dialog.lbNotice.text.Contains("借用阵容"));
+        checks["loanShowsActualRoster"] = notice != null;
+        if (notice != null)
+        {
+            notice.On1();
+            yield return ExitProbeWaitBattle(checks, "bounty", GAME_MODE.MODE_NORMAL);
+            if (exitProbeBattle != null)
+            {
+                var stage = LocalStoryChapter.Find(trialId);
+                checks["loanRosterInActualCombat"] = exitProbeBattle.GetAllPlayerCardWithSideDeckList()
+                    .Select(card => card.BattleCardId).OrderBy(id => id)
+                    .SequenceEqual(stage.TrialLoanCards.Select(id => (uint)id).OrderBy(id => id));
+                exitProbeBattle.IsAuto = true;
+                TimeManager.SetBattleScale(6);
+                until = Time.realtimeSinceStartup + 40;
+                UiBattleResultWin victory = null;
+                while ((victory = UnityEngine.Object.FindObjectOfType<UiBattleResultWin>()) == null &&
+                    UnityEngine.Object.FindObjectOfType<UiBattleResultLose>() == null && Time.realtimeSinceStartup < until)
+                    yield return new WaitForSecondsRealtime(.2f);
+                TimeManager.SetBattleScale(1);
+                checks["loanVictory"] = victory != null;
+                if (victory != null)
+                {
+                    yield return new WaitForSecondsRealtime(1.3f);
+                    victory.SendMessage("OnExitBtn", SendMessageOptions.RequireReceiver);
+                    yield return new WaitForSecondsRealtime(2.4f);
+                    map = UnityEngine.Object.FindObjectOfType<LocalStoryMap>();
+                    checks["returnedWithCredit"] = map != null && map.GetComponentsInChildren<UILabel>()
+                        .Any(label => label.name == "BountyWeek" && label.text.Contains("1 / 4"));
+                    if (trialId == 8691)
+                    {
+                        checks["extremeRouteOpens"] = ClickStoryMap(map, "BountyStory/Hit") && map.FirstStage == 8671;
+                        yield return new WaitForSecondsRealtime(.3f);
+                        checks["firstStoryStageOpens"] = ClickStoryMap(map, "StoryStage8671/StageHit");
+                        yield return new WaitForSecondsRealtime(3.5f);
+                        var chapter = UnityEngine.Object.FindObjectsOfType<EpisodePlayerChapter>()
+                            .FirstOrDefault(row => row.gameObject.name == "LocalDialogue-8671-Start");
+                        checks["nativeStoryModels"] = chapter != null && chapter.GetComponentsInChildren<EpisodeCharacter>().Length > 1;
+                    }
+                }
+            }
+        }
+        bool passed = checks.Count == (trialId == 8691 ? 16 : 13) && checks.Values.OfType<bool>().All(value => value);
+        File.WriteAllText(Path.Combine(output, "bounty-native.json"),
+            LitJson.JsonMapper.ToJson(new { passed, errors, checks }));
+        Application.Quit(passed ? 0 : 1);
+    }
+
     private static Transform StoryMapTarget(LocalStoryMap map, string suffix) =>
         map == null ? null : map.GetComponentsInChildren<UIEventListener>()
             .Select(listener => listener.transform)
@@ -385,8 +473,8 @@ public partial class LocalClientProbe
                 .Select(route.GetChild).Where(node => node.name.StartsWith("StoryStage")).ToArray();
             checks["nativeMaknaeMap"] = nodes.Length == 9 &&
                 (Environment.GetCommandLineArgs().Contains("-bnsm-maknae-native") ||
-                    nodes.Skip(1).All(node => node.Find("StageCaption/StageStatus").GetComponent<UILabel>().text.Contains("未解锁"))) &&
-                nodes.Count(node => node.Find("StageCaption/StageStatus").GetComponent<UILabel>().text.Contains("魔王")) == 3;
+                    nodes.Skip(1).All(node => node.Find("StagePin/UI_Icon_lock") != null)) &&
+                nodes.Count(node => node.Find("StagePin/BossPortrait") != null) == 3;
             ScreenCapture.CaptureScreenshot(Path.Combine(folder, "maknae-map.png"));
             yield return new WaitForSecondsRealtime(.35f);
             var pan = StoryMapTarget(map, "MapWindow/PanSurface");
@@ -408,6 +496,7 @@ public partial class LocalClientProbe
                     camera.ProcessTouch(true, false);
                     simulatedTouch.current = pan.gameObject;
                     simulatedTouch.delta = new Vector2(-1600, 0);
+                    simulatedTouch.pos += simulatedTouch.delta;
                     camera.ProcessTouch(false, false);
                     simulatedTouch.delta = Vector2.zero;
                     camera.ProcessTouch(false, true);

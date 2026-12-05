@@ -110,7 +110,7 @@ internal sealed partial class ProtocolRouter
             if(map==null||wanted.wantedUserUid==p.Uid||!CompetitiveOpponents(p,44).Any(x=>x.Uid==wanted.wantedUserUid))return Bad("invalid wanted opponent");uint cost=(uint)Math.Max(0,catalog.Numbers[BscTable.NUMBER_TYPE.WORLDWAR_WANTED_CASH]);
             if(p.CashPoint<cost)return fail("not enough wanted diamonds",ServerErrorCode.ERROR_NOT_ENOUGH_CASH_POINT);p.CashPoint-=cost;c.Wanted[territory]=wanted.wantedUserUid;return ok(new GsUpdateWorldWarWantedUserInfoOk{coinInfo=Coins(p)});
         }
-        if(request is GsWorldWarReadyRequest ready) {
+        if(request is LocalWorldWarReadyRequest ready) {
             if(map==null)return fail("unknown territory",ServerErrorCode.ERROR_INVALID_TERRITORY_ID);
             if(p.Level<map.LevelMin||p.Level>map.LevelMax)return fail("territory level range",ServerErrorCode.ERROR_INVALID_TERRITORY_ENTRANCE_LEVEL);
             if(!WorldOpen())return fail("world war is in its daily break",ServerErrorCode.ERROR_WORLD_WAR_BREAK_TIME);
@@ -122,7 +122,18 @@ internal sealed partial class ProtocolRouter
             var enemies=CompetitiveOpponents(p,44);var enemy=ready.enemyUid==0?AutomaticCompetitiveOpponent(p,44,c.WorldDifficulty.Battles):enemies.FirstOrDefault(x=>x.Uid==ready.enemyUid);if(enemy==null)return fail("unknown world-war opponent",ServerErrorCode.ERROR_NOT_EXIST_PVP_AI_DECK);
             if(c.WantedBattled.Contains(enemy.Uid)&&c.Wanted.GetValueOrDefault(territory)==enemy.Uid)return fail("wanted opponent already challenged today",ServerErrorCode.ERROR_ALREADY_BATTLED_WITH_WANTED_USER);
             BeginCompetitive(p,44,enemy,cards,territory);var info=CompetitiveEnemy(enemy);var result=new GsWorldWarReadyOk{userInfo=WorldUserInfo(p),enemyInfo=new(){battleUserInfo=WorldUser(enemy,territory,0,0),formation=info.formationInfo,bAIBattle=true}};
-            result.enemyInfo.cardinfolist.AddRange(info.cardInfoList);result.myCardStatusList.AddRange(cards.Select(x=>WorldCard(p,x)));return ok(result);
+            result.enemyInfo.cardinfolist.AddRange(info.cardInfoList);
+            if(!ready.fullCardStatus)
+            {
+                result.myCardStatusList.AddRange(cards.Select(seq=>WorldCard(p,seq)));
+                return ok(result);
+            }
+            var statuses = cards.Concat(c.WorldCards.Where(entry => Owns(p, entry.Key) &&
+                (entry.Value.Hp != 1 || entry.Value.Sp != 0 || entry.Value.Bubbles != 0)).Select(entry => entry.Key))
+                .Distinct().OrderBy(seq => seq).Select(seq => WorldCard(p, seq)).ToList();
+            var snapshot = new LocalWorldWarReadyPart { enemyInfo = result.enemyInfo, userInfo = result.userInfo, totalStatusCount = statuses.Count };
+            snapshot.myCardStatusList.AddRange(statuses);
+            return ok(snapshot);
         }
         if(request is GsWorldWarStartRequest) {
             if(c.ActiveMode!=44||c.Opponent==0||c.Started||p.ActiveStage!=null)return fail("world-war ready state expired",ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);

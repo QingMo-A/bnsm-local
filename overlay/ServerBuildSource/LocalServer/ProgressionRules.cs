@@ -7,6 +7,19 @@ internal static class ProgressionRules
             x.Level<=c.ContentValue(BscTable.CONTENT_OPEN_TYPE.CONTENTS_LIMITED_PC_LEVEL) &&
             c.PlayerStates.Any(next=>next.Level==x.Level+1)).Max(x=>x.Level);
     public static uint PlayerFloor(GameCatalog c,uint level) => (uint)Math.Max(0,c.PlayerStates.First(x=>x.Level==level).Exp);
+    public static void SetPlayerLevel(GameCatalog catalog, LocalPlayer player, uint level, bool clampResources = true)
+    {
+        uint floor = PlayerFloor(catalog, level);
+        uint next = PlayerFloor(catalog, level + 1);
+        if (player.Level != level || player.Exp < floor || player.Exp >= next)
+            player.Exp = floor;
+        player.Level = level;
+        if (clampResources)
+        {
+            player.Stamina = Math.Min(player.Stamina, catalog.StaminaMax(level));
+            player.SkillPoint = Math.Min(player.SkillPoint ?? 0, catalog.SkillPointMax(player));
+        }
+    }
     public static int CardMax(GameCatalog c,LocalPlayer p,BscTable.CardData card) => Math.Min(
         c.ContentValue(BscTable.CONTENT_OPEN_TYPE.CONTENTS_LIMITED_CARD_LEVEL),
         Math.Min((int)c.Numbers[BscTable.NUMBER_TYPE.MAX_CARD_LEVEL],

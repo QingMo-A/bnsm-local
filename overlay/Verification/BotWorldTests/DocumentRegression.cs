@@ -7,6 +7,9 @@ internal static class DocumentRegression
     {
         folder=Path.GetFullPath(folder);if(!folder.StartsWith("I:\\BnsmModernWork\\Verification\\",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("Isolated fixture required");Directory.CreateDirectory(folder);
         await using var runtime=new LocalRuntime(root,Path.Combine(folder,"saves"),0,0,0,false);CompetitiveRegression.Prepare(runtime);var p=runtime.Store.All().Single();
+        ulong now=ProtocolRouter.Now;
+        p.AttendanceDays=30;
+        p.AttendanceLastDay=AttendanceRules.DayIndex(now)-(ulong)AttendanceRules.CalendarDate(now).Day;
         p.EvilWar=new(){Stage=49,BestStage=48,Slots=[5000,5000,5000,5000,5000],EvilStone=1e25,HolyStone=10000};
         p.Mailbox.Pending.Add(new(){Sequence=1,Time=ProtocolRouter.Now,Kind=22,Rank=10000,Message="Native mailbox verification",Rewards=[new(){Type=(uint)BscTable.REWARD_TYPE.REWARD_TYPE_ARENA_POINT,Count=5000},new(){Type=(uint)BscTable.REWARD_TYPE.REWARD_TYPE_CASH,Count=50},new(){Type=(uint)BscTable.REWARD_TYPE.REWARD_TYPE_CARD,Id=(int)p.CardIds[0],Count=1}]});p.Mailbox.NextSequence=2;runtime.Store.Save();
         File.WriteAllText(Path.Combine(folder,"endpoints.json"),JsonSerializer.Serialize(new{directoryPort=runtime.DirectoryPort}));await Task.Delay(TimeSpan.FromMinutes(30));
@@ -85,7 +88,11 @@ internal static class DocumentRegression
             Check(System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(info.clearDifficultyResourceStage.AsSpan(6,2))==4&&System.Buffers.Binary.BinaryPrimitives.ReadInt16LittleEndian(info.clearDifficultyResourceStage.AsSpan(2,2))==-1,"Login reconstructs resource highest clear and uncleared sentinels");
             var refresh=await peer.Request<LocalResourceAvailabilityReply>(GameServerCommand.GS_RESOURCE_STAGE_GET_USE_COUNT_REQUEST,new GsResourceStageGetUseCountRequest());Check(refresh.clearDifficulty.SequenceEqual(info.clearDifficultyResourceStage),"Resource refresh synchronizes the same sweep unlock array");
             var liveRules=(AttendanceRules)typeof(ProtocolRouter).GetProperty("Attendance",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(runtime.Router)!;var open=liveRules.Operations.First(x=>x.Type=="RESOURCE_STAGE_ALL_OPEN");
-            open.Start="2026-11-01 00:00:00";open.End="2026-11-07 23:59:59";p.Stamina=10000;p.Resources.Used[3]=0;runtime.Store.Save();
+            // This synthetic short event must include the fixture clock, not a past calendar week.
+            var resourceDate=AttendanceRules.CalendarDate(ProtocolRouter.Now);
+            open.Start=resourceDate.AddDays(-1).ToString("yyyy-MM-dd HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture);
+            open.End=resourceDate.AddDays(1).ToString("yyyy-MM-dd HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture);
+            p.Stamina=10000;p.Resources.Used[3]=0;runtime.Store.Save();
             var sweep=await peer.Request<GsResourceStageSkipOk>(GameServerCommand.GS_RESOURCE_STAGE_SKIP_REQUEST,new GsResourceStageSkipRequest{stageId=3,difficulty=0,skipCount=1});Check(sweep.earnedList.Count==1,"Clearing a higher resource difficulty unlocks lower-difficulty sweeps as the native UI promises");
             // Reproduce old debug/import saves above the obsolete 200-item check.
             uint equipment=p.EquipmentItems.First().ItemId;

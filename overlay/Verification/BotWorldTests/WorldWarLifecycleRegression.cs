@@ -16,14 +16,37 @@ internal static class WorldWarLifecycleRegression
             p.Decks[33]=new ulong[5].ToList();runtime.Store.Save();using var peer=new Peer(root);await peer.Login(runtime,p.Account);
             string Assets()=>JsonSerializer.Serialize(new{p.Gold,p.CashPoint,p.Stamina,p.Inventory,p.EquipmentItems,p.Competitive.WorldCards,p.Competitive.WorldRevives,p.Competitive.WorldScores});
             async Task<GsWorldWarReadyOk> Ready()=>await peer.Request<GsWorldWarReadyOk>(GameServerCommand.GS_WORLD_WAR_READY_REQUEST,new GsWorldWarReadyRequest{territoryId=6});
+            async Task<LocalWorldWarReadyPart> FullReady()=>await peer.Request<LocalWorldWarReadyPart>(GameServerCommand.GS_WORLD_WAR_READY_REQUEST,
+                new LocalWorldWarReadyRequest{territoryId=6,fullCardStatus=true});
             var preview=await Ready();Check(preview.enemyInfo.cardinfolist.Count==5&&p.ActiveStage==null&&!p.Competitive.Started,"An empty attack deck can open the native editor without admitting a battle");
             string before=Assets();var invalid=await peer.Request<FailPacket>(GameServerCommand.GS_WORLD_WAR_START_REQUEST,new GsWorldWarStartRequest(),success:false);
             Check(invalid.errorCode==(uint)ServerErrorCode.ERROR_INVALID_DECK_CARD_INFO&&Assets()==before,"Actual start rejects an empty deck with a specific error and no charges");
+            p.Competitive.WorldCards[1]=new(){Hp=0};
+            p.Competitive.WorldCards[2]=new(){Hp=.42f,Sp=25,Bubbles=2};
+            p.Competitive.WorldCards[ulong.MaxValue]=new(){Hp=0};
+            before=Assets();
+            var full=await FullReady();
+            Check(full.totalStatusCount==2&&full.myCardStatusList.Count==2&&full.myCardStatusList[0].cardSeq==1&&full.myCardStatusList[0].hpRatio==0&&
+                full.myCardStatusList[1].cardSeq==2&&full.myCardStatusList[1].hpRatio==.42f&&full.myCardStatusList[1].spRatio==25&&
+                full.myCardStatusList[1].spBubbleCount==2&&Assets()==before&&!p.Competitive.Started,
+                "First Ready includes off-deck deaths, partial HP and energy, with no ghost cards or resource changes");
+            int owned=p.CardIds.Count;
+            while(p.CardIds.Count<700)p.CardIds.Add(p.CardIds[0]);
+            for(ulong seq=1;seq<=700;seq++)p.Competitive.WorldCards[seq]=new(){Hp=seq%2==0?.42f:0,Sp=25,Bubbles=2};
+            full=await FullReady();
+            var parts=LocalRuntime.SerializeReplyParts(full).ToArray();
+            Check(full.totalStatusCount==700&&full.myCardStatusList.Select(card=>card.cardSeq).SequenceEqual(Enumerable.Range(1,700).Select(seq=>(ulong)seq))&&
+                parts.Length>1&&parts.All(part=>part.Length+WireCodec.HeaderSize<=WireCodec.MaxPacketSize),
+                "Seven hundred fatigued cards arrive over the real wire without truncation or oversized frames");
+            p.CardIds.RemoveRange(owned,p.CardIds.Count-owned);
+            p.Competitive.WorldCards.Clear();runtime.Store.Save();
             p.Decks[33]=p.Deck.ToList();p.Competitive.WorldCards[1]=new(){Hp=0};preview=await Ready();
             Check(preview.myCardStatusList.Any(x=>x.cardSeq==1&&x.hpRatio==0),"A dead selected card still permits opening the editor and carries its saved state");
             before=Assets();invalid=await peer.Request<FailPacket>(GameServerCommand.GS_WORLD_WAR_START_REQUEST,new GsWorldWarStartRequest(),success:false);
             Check(invalid.message.Contains("一统天下")&&invalid.message.Contains("阵亡")&&Assets()==before,"Dead cards are rejected at admission with a useful localized hint");
-            await peer.Request<GsReviveWorldWarCardOk>(GameServerCommand.GS_REVIVE_WORLD_WAR_CARD_REQUEST,new GsReviveWorldWarCardRequest());await Ready();
+            await peer.Request<GsReviveWorldWarCardOk>(GameServerCommand.GS_REVIVE_WORLD_WAR_CARD_REQUEST,new GsReviveWorldWarCardRequest());
+            full=await FullReady();Check(full.myCardStatusList.Count==5&&full.myCardStatusList.All(status=>status.hpRatio==1f),"Recovery status snapshot replaces previous injuries");
+            await Ready();
             var key=(SessionKeyInfo)typeof(Peer).GetField("key",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(peer)!;
             uint readySequence=key.sequenceNo;
             async Task<T> Cached<T>(GameServerCommand command,object request,uint sequence,bool success){uint current=key.sequenceNo;try{key.sequenceNo=sequence;return await peer.Request<T>(command,request,retry:true,success:success);}finally{key.sequenceNo=current;}}

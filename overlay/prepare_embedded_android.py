@@ -102,18 +102,36 @@ PluginImporter:
     # The retained host APK can predate a new additive activity. Keep its exact
     # original catalogs, but package the verified current local configuration.
     current_content=(ROOT/'Builds/PhoneServer/server-content.zip').read_bytes()
+    activity_name = 'LocalServer/data/activities.json'
+    activities = (ROOT/'WindowsPreview'/activity_name).read_bytes()
     with ZipFile(io.BytesIO(original_content)) as previous,ZipFile(io.BytesIO(current_content)) as current:
         assert current.testzip() is None and previous.namelist()==current.namelist()
         changed=[name for name in previous.namelist() if previous.read(name)!=current.read(name)]
-        assert set(changed)<= {'LocalServer/data/activities.json'},'Unexpected original catalog change: '+str(changed)
-        assert current.read('LocalServer/data/activities.json')==(ROOT/'WindowsPreview/LocalServer/data/activities.json').read_bytes()
+        assert set(changed)<= {activity_name},'Unexpected original catalog change: '+str(changed)
+        if current.read(activity_name) != activities:
+            repacked = io.BytesIO()
+            with ZipFile(repacked, 'w') as output:
+                for entry in current.infolist():
+                    output.writestr(entry, activities if entry.filename == activity_name else current.read(entry))
+            current_content = repacked.getvalue()
     archive.write_bytes(current_content)
     adapters = list(HOST.glob('*.cs')) + [Path(__file__).resolve(), RESEARCH/'prepare_portable.py', RESEARCH/'Compatibility/UnityPortable.csproj']
     adapters += list((RESEARCH/'AssemblyIsolation').glob('*.cs'))
-    for name in ['LocalAdventureDropRules', 'LocalAdventureChapter53', 'LocalCardRegistry', 'LocalHongCard', 'LocalHongEquipment', 'LocalHongRelations', 'LocalStoryChapter']:
+    for name in ['LocalAdventureDropRules', 'LocalAdventureChapter53', 'LocalCardRegistry', 'LocalHongCard', 'LocalHongEquipment', 'LocalHongRelations', 'LocalStoryChapter', 'LocalContentPackages', 'LocalQinSkin']:
         adapters.append(ROOT/f'Project/Assets/Scripts/Assembly-CSharp/{name}.cs')
     adapters += [RESEARCH/'Compatibility/PortableApis.cs', RESEARCH/'Compatibility/CompilerAttributes.cs']
     adapters.append(ROOT/'Project/Assets/Resources/LocalStoryCatalog.json')
+    adapters.append(ROOT/'ServerBuildSource/ContentPackages.props')
+    adapters.extend(ROOT/'Project/Assets/Resources/LocalContent'/name
+                    for name in ('Hong.json', 'HongDialogue.json', 'Profile.json'))
+    # Evaluated Compile items include shared files imported through props. New
+    # runtime adapters must participate without another hand-maintained list.
+    evaluated=json.loads(subprocess.check_output(['dotnet','msbuild',str(HOST/'UnityHost.csproj'),
+        '-nologo','-getItem:Compile'],cwd=ROOT,creationflags=subprocess.CREATE_NO_WINDOW))
+    for item in evaluated['Items']['Compile']:
+        path=Path(item['FullPath']).resolve()
+        if path.is_file() and path.is_relative_to(ROOT.resolve()):adapters.append(path)
+    adapters=sorted(set(adapters))
     report = dict(libraries=proof,contentSha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
                   sourceManifest=json.loads((RESEARCH/'Compatibility/obj/PortableSources/sources.json').read_text()) +
                   [dict(source=str(p.relative_to(ROOT)),sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in adapters])

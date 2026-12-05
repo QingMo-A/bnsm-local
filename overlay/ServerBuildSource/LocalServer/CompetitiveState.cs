@@ -51,6 +51,7 @@ internal sealed class LocalCompetitiveState
     public bool Started {get;set;}
     public List<ulong> Cards {get;set;}=[];
     public List<ulong> ReserveCards {get;set;}=[];
+    public List<uint> ManualReplayCards {get;set;}=[];
     public bool ManualControl {get;set;}
     public uint GuildId {get;set;}
     public uint GuildMercenaryUid {get;set;}

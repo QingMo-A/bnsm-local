@@ -448,5 +448,35 @@
         ]
       }
     ]
+  },
+  {
+    "id": 900014,
+    "name": "秘市消费有礼",
+    "description": "累计通过秘市兑换代币实际使用的钻石。每周一刷新，各档可领取一次。",
+    "period": "weekly",
+    "level": 20,
+    "goals": [
+      {
+        "id": 1,
+        "name": "本周秘市消费 {0} 钻石",
+        "counter": "FESTIVAL_DIAMONDS_SPENT",
+        "target": 300,
+        "rewards": [{"type": "GOLD", "count": 60000}, {"type": "ITEM", "id": 210002001, "count": 500}]
+      },
+      {
+        "id": 2,
+        "name": "本周秘市消费 {0} 钻石",
+        "counter": "FESTIVAL_DIAMONDS_SPENT",
+        "target": 600,
+        "rewards": [{"type": "GOLD", "count": 100000}, {"type": "ITEM", "id": 210002001, "count": 1000}]
+      },
+      {
+        "id": 3,
+        "name": "本周秘市消费 {0} 钻石",
+        "counter": "FESTIVAL_DIAMONDS_SPENT",
+        "target": 1200,
+        "rewards": [{"type": "GOLD", "count": 160000}, {"type": "ITEM", "id": 210002001, "count": 2000}]
+      }
+    ]
   }
 ]

@@ -1,0 +1,525 @@
+{
+  "Id": "qingmo.hong",
+  "Version": 1,
+  "CardId": 1900040001,
+  "FirstSkillDamageCoefficient": 190,
+  "Stages": [
+    {
+      "Id": 8641,
+      "TemplateId": 26,
+      "BattleArt": "BellRoadBattle",
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "hong",
+      "StoryTitle": "洪玄公篇 · 山雨护徒",
+      "Act": 1,
+      "MenuLabel": "雨打石阶",
+      "Title": "雨打石阶",
+      "Opening": "无日峰雨势骤急，山道上有个老人扶着两名伤者。",
+      "Scene": "老人让你替他们拦一息，他先给伤者扎紧布带。",
+      "Goal": "击退山道搜兵。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "MapArt": "OldBellRoad"
+    },
+    {
+      "Id": 8642,
+      "TemplateId": 27,
+      "BattleArt": "BellRoadBattle",
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "hong",
+      "StoryTitle": "洪玄公篇 · 山雨护徒",
+      "Act": 1,
+      "MenuLabel": "石阶截哨",
+      "Title": "石阶截哨",
+      "Opening": "搜兵准备绕到伤者身后。",
+      "Scene": "贴着石阶截住先行的斥候。",
+      "Goal": "先压制斥候，再处理后续援兵。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8641,
+      "BattleOnly": true
+    },
+    {
+      "Id": 8643,
+      "TemplateId": 28,
+      "BattleArt": "BellRoadBattle",
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "hong",
+      "StoryTitle": "洪玄公篇 · 山雨护徒",
+      "Act": 1,
+      "MenuLabel": "钟绳上的血",
+      "Title": "钟绳上的血",
+      "Opening": "后山老钟还在，钟绳已被人割断一半。",
+      "Scene": "旧钟敲两下是集合，敲三下则是下山。",
+      "Goal": "清出钟楼，让撤离信号传到内院。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8642
+    },
+    {
+      "Id": 8644,
+      "TemplateId": 33,
+      "BattleArt": "BellRoadBattle",
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "hong",
+      "StoryTitle": "洪玄公篇 · 山雨护徒",
+      "Act": 1,
+      "MenuLabel": "钟楼封锁",
+      "Title": "钟楼封锁",
+      "Opening": "封路头目循着钟声带人上山。",
+      "Scene": "老人守住钟绳，把钟楼前的退路交给你。",
+      "Goal": "魔王关。可以先控住前排护卫，也可以集中打后排头目。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8643,
+      "Boss": true,
+      "SweepAfterStage": 8652,
+      "DailySweeps": 3,
+      "ShareRepeatRewardLimit": true,
+      "ReplayReward": {
+        "Items": [
+          {
+            "Id": 1900041001,
+            "Count": 1
+          }
+        ]
+      },
+      "FirstReward": {
+        "Items": [
+          {
+            "Id": 1900041001,
+            "Count": 5
+          }
+        ]
+      },
+      "ThreeStarReward": {
+        "Items": [
+          {
+            "Id": 1900041001,
+            "Count": 1
+          }
+        ]
+      }
+    },
+    {
+      "Id": 8645,
+      "TemplateId": 34,
+      "BattleArt": "RainBridgeBattle",
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "hong",
+      "StoryTitle": "洪玄公篇 · 后山留灯",
+      "Act": 2,
+      "MenuLabel": "灯移到低处",
+      "Title": "灯移到低处",
+      "Opening": "过北桥须留灯，但亮处也会暴露伤者。",
+      "Scene": "老人决定把灯挪到桥栏底下，只照脚边。",
+      "Goal": "护住灯下的撤离队伍。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "MapArt": "DawnAtWuriPeak",
+      "PreviousStage": 8644
+    },
+    {
+      "Id": 8646,
+      "TemplateId": 35,
+      "BattleArt": "RainBridgeBattle",
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "hong",
+      "StoryTitle": "洪玄公篇 · 后山留灯",
+      "Act": 2,
+      "MenuLabel": "桥下绕兵",
+      "Title": "桥下绕兵",
+      "Opening": "追兵顺着水沟绕过桥面。",
+      "Scene": "在他们接近撤离队伍之前截断这股援兵。",
+      "Goal": "守住桥下通道。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8645,
+      "BattleOnly": true
+    },
+    {
+      "Id": 8647,
+      "TemplateId": 38,
+      "BattleArt": "RainBridgeBattle",
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "hong",
+      "StoryTitle": "洪玄公篇 · 后山留灯",
+      "Act": 2,
+      "MenuLabel": "渡口回身",
+      "Title": "渡口回身",
+      "Opening": "最后几名弟子已上桥，有人想折返找同门。",
+      "Scene": "洪玄公请你替他听听，桥另一头还有没有人应声。",
+      "Goal": "清理桥头，确认弟子全部撤过桥。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8646
+    },
+    {
+      "Id": 8648,
+      "TemplateId": 43,
+      "BattleArt": "RainBridgeBattle",
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "hong",
+      "StoryTitle": "洪玄公篇 · 后山留灯",
+      "Act": 2,
+      "MenuLabel": "北桥拒敌",
+      "Title": "北桥拒敌",
+      "Opening": "秦义绝的人追到桥头，带队者要夺走撤离名册。",
+      "Scene": "洪玄公把名册交给你，请你与他一起守到最后一人过桥。",
+      "Goal": "魔王关。首胜招募孤擎万钧 洪玄公。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8647,
+      "Boss": true,
+      "SweepAfterStage": 8652,
+      "DailySweeps": 3,
+      "ShareRepeatRewardLimit": true,
+      "ReplayReward": {
+        "Items": [
+          {
+            "Id": 1900041001,
+            "Count": 2
+          }
+        ]
+      },
+      "FirstReward": {
+        "Card": 1900040001,
+        "Items": [
+          {
+            "Id": 1900041001,
+            "Count": 4
+          }
+        ]
+      },
+      "ThreeStarReward": {
+        "Items": [
+          {
+            "Id": 1900041001,
+            "Count": 2
+          }
+        ]
+      }
+    },
+    {
+      "Id": 8649,
+      "TemplateId": 45,
+      "BattleArt": "SummitGateBattle",
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "hong",
+      "StoryTitle": "洪玄公篇 · 一人守门",
+      "Act": 3,
+      "MenuLabel": "门后留路",
+      "Title": "门后留路",
+      "Opening": "撤离完成，通往山门的旧道旁只剩三盏灯。",
+      "Scene": "洪玄公请你清通旁道，免得后来的人重蹈覆辙。",
+      "Goal": "清理山门侧道。首通得 5 张碎片。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "MapArt": "DawnAtWuriPeak",
+      "PreviousStage": 8648,
+      "BattleOnly": true,
+      "FirstReward": {
+        "Items": [
+          {
+            "Id": 1900041001,
+            "Count": 5
+          }
+        ]
+      }
+    },
+    {
+      "Id": 8650,
+      "TemplateId": 46,
+      "BattleArt": "SummitGateBattle",
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "hong",
+      "StoryTitle": "洪玄公篇 · 一人守门",
+      "Act": 3,
+      "MenuLabel": "雨停之前",
+      "Title": "雨停之前",
+      "Opening": "洪玄公听见山门外的人正等他说出鬼天剑下落。",
+      "Scene": "他让你带着名册先走，自己还想再听一遍下山口令。",
+      "Goal": "守住石廊，清掉冲进山门的先头队伍。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8649
+    },
+    {
+      "Id": 8651,
+      "TemplateId": 48,
+      "BattleArt": "SummitGateBattle",
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "hong",
+      "StoryTitle": "洪玄公篇 · 一人守门",
+      "Act": 3,
+      "MenuLabel": "空阶上的最后一阵",
+      "Title": "空阶上的最后一阵",
+      "Opening": "雨声盖住了脚步，最后一拨追兵已经登阶。",
+      "Scene": "拦住侧翼，给山门留下决战的空地。",
+      "Goal": "击退山门外最后一拨援兵。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8650,
+      "BattleOnly": true
+    },
+    {
+      "Id": 8652,
+      "TemplateId": 49,
+      "BattleArt": "SummitGateBattle",
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "hong",
+      "StoryTitle": "洪玄公篇 · 一人守门",
+      "Act": 3,
+      "MenuLabel": "一人守山门",
+      "Title": "一人守山门",
+      "Opening": "鬼天剑的追兵到了。洪玄公站在空山门前，头一回让你看见他松开双手。",
+      "Scene": "打退攻山的首领，守到山下传来三声钟响。",
+      "Goal": "终幕魔王。首胜给 10 张碎片，并开放三个魔王的碎片扫荡。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8651,
+      "Boss": true,
+      "SweepAfterStage": 8652,
+      "DailySweeps": 3,
+      "ShareRepeatRewardLimit": true,
+      "ReplayReward": {
+        "Items": [
+          {
+            "Id": 1900041001,
+            "Count": 3
+          }
+        ]
+      },
+      "FirstReward": {
+        "Items": [
+          {
+            "Id": 1900041001,
+            "Count": 10
+          }
+        ]
+      },
+      "ThreeStarReward": {
+        "Items": [
+          {
+            "Id": 1900041001,
+            "Count": 3
+          }
+        ]
+      }
+    },
+    {
+      "Id": 8661,
+      "TemplateId": 34,
+      "BattleArt": "OldForgeBattle",
+      "Level": 35,
+      "Line": "Weapon",
+      "StoryId": "hong-forge",
+      "StoryTitle": "洪玄公专武 · 孤擎遗锻",
+      "Act": 1,
+      "MenuLabel": "旧锻室开门",
+      "Title": "旧锻室开门",
+      "Opening": "山门重开，洪玄公带你去找弟子们昔日学徒用的旧锻室。",
+      "Scene": "炉子封死了，门缝里还卡着半张炉图。",
+      "Goal": "赶走占住旧室的散兵，取回半张炉图。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "MapArt": "OldBellRoad",
+      "RequiredHero": 1900040001,
+      "RequiredHeroName": "孤擎万钧 洪玄公"
+    },
+    {
+      "Id": 8662,
+      "TemplateId": 36,
+      "BattleArt": "OldForgeBattle",
+      "Level": 35,
+      "Line": "Weapon",
+      "StoryId": "hong-forge",
+      "StoryTitle": "洪玄公专武 · 孤擎遗锻",
+      "Act": 1,
+      "MenuLabel": "水槽试火",
+      "Title": "水槽试火",
+      "Opening": "旧图上缺进风口一角，墙边水槽还有前人试火的痕迹。",
+      "Scene": "守住汲水路，让洪玄公重新试火。",
+      "Goal": "打退水槽边的小队，首通领耳环坯和首道材料。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8661,
+      "RequiredHero": 1900040001,
+      "RequiredHeroName": "孤擎万钧 洪玄公",
+      "BattleOnly": true,
+      "FirstReward": {
+        "EquipmentBlanks": [
+          1900044290
+        ]
+      },
+      "HongForgeReward": true
+    },
+    {
+      "Id": 8663,
+      "TemplateId": 39,
+      "BattleArt": "RainBridgeBattle",
+      "Level": 35,
+      "Line": "Weapon",
+      "StoryId": "hong-forge",
+      "StoryTitle": "洪玄公专武 · 孤擎遗锻",
+      "Act": 1,
+      "MenuLabel": "矿道夺铁",
+      "Title": "矿道夺铁",
+      "Opening": "山铁被搬进旧矿道，守矿人正打算把它混进渣车。",
+      "Scene": "洪玄公认出弟子留下的刻痕，要你先护住矿道出口。",
+      "Goal": "魔王关。首通领项链坯；支线通关后可扫荡前段锻材。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8662,
+      "RequiredHero": 1900040001,
+      "RequiredHeroName": "孤擎万钧 洪玄公",
+      "Boss": true,
+      "SweepAfterStage": 8666,
+      "DailySweeps": 3,
+      "ShareRepeatRewardLimit": true,
+      "ReplayReward": {
+        "Items": [
+          {
+            "Id": 260000157,
+            "Count": 3
+          },
+          {
+            "Id": 260000158,
+            "Count": 3
+          },
+          {
+            "Id": 260000100,
+            "Count": 1
+          }
+        ]
+      },
+      "FirstReward": {
+        "EquipmentBlanks": [
+          1900044291
+        ]
+      },
+      "HongForgeReward": true
+    },
+    {
+      "Id": 8664,
+      "TemplateId": 41,
+      "BattleArt": "OldForgeBattle",
+      "Level": 35,
+      "Line": "Weapon",
+      "StoryId": "hong-forge",
+      "StoryTitle": "洪玄公专武 · 孤擎遗锻",
+      "Act": 1,
+      "MenuLabel": "冷水里的记号",
+      "Title": "冷水里的记号",
+      "Opening": "铁送回炉前，洪玄公在废坯上发现一个熟悉的刻字。",
+      "Scene": "他要重做最里侧那道扣眼，免得拳甲伤到用它的人。",
+      "Goal": "保住引水渠，让旧锻室恢复运转。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8663,
+      "RequiredHero": 1900040001,
+      "RequiredHeroName": "孤擎万钧 洪玄公"
+    },
+    {
+      "Id": 8665,
+      "TemplateId": 44,
+      "BattleArt": "OldForgeBattle",
+      "Level": 35,
+      "Line": "Weapon",
+      "StoryId": "hong-forge",
+      "StoryTitle": "洪玄公专武 · 孤擎遗锻",
+      "Act": 1,
+      "MenuLabel": "炉门外三步",
+      "Title": "炉门外三步",
+      "Opening": "炉温已经起来，几股追兵想趁此时夺门。",
+      "Scene": "你替他守住炉门外三步，不让战斗波及风箱。",
+      "Goal": "守住炉门，击退搅炉的散兵。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8664,
+      "RequiredHero": 1900040001,
+      "RequiredHeroName": "孤擎万钧 洪玄公",
+      "BattleOnly": true
+    },
+    {
+      "Id": 8666,
+      "TemplateId": 58,
+      "BattleArt": "OldForgeBattle",
+      "Level": 35,
+      "Line": "Weapon",
+      "StoryId": "hong-forge",
+      "StoryTitle": "洪玄公专武 · 孤擎遗锻",
+      "Act": 1,
+      "MenuLabel": "最后一炉",
+      "Title": "最后一炉",
+      "Opening": "最后一道落锤之前，领头的抢炉人来到院外。",
+      "Scene": "洪玄公请你守外炉，他这次会等你报平安再落锤。",
+      "Goal": "终幕魔王。首通领拳甲坯和首道材料，开放两个魔王的锻材扫荡。",
+      "EnemyLevelReference": 45,
+      "EnemyLevelMaxIncrease": 10,
+      "EnemyLevelMaxDecrease": 5,
+      "PreviousStage": 8665,
+      "RequiredHero": 1900040001,
+      "RequiredHeroName": "孤擎万钧 洪玄公",
+      "Boss": true,
+      "SweepAfterStage": 8666,
+      "DailySweeps": 3,
+      "ShareRepeatRewardLimit": true,
+      "ReplayReward": {
+        "Items": [
+          {
+            "Id": 260000053,
+            "Count": 3
+          },
+          {
+            "Id": 260000054,
+            "Count": 3
+          },
+          {
+            "Id": 260000254,
+            "Count": 1
+          },
+          {
+            "Id": 1900041001,
+            "Count": 2
+          }
+        ]
+      },
+      "FirstReward": {
+        "EquipmentBlanks": [
+          1900044292
+        ]
+      },
+      "HongForgeReward": true
+    }
+  ]
+}

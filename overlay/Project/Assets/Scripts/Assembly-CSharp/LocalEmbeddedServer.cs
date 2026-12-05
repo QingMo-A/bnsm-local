@@ -8,7 +8,7 @@ using UnityEngine.Networking;
 /// <summary>Android-only host adapter. The original client and isolated server keep separate static state.</summary>
 public sealed class LocalEmbeddedServer : MonoBehaviour
 {
-    public static bool Enabled { get { return LocalMode.MobileLocal; } }
+    public static bool Enabled { get { return LocalMode.MobileLocal && LocalMode.UsesLocalServer; } }
     public static bool Ready { get; private set; }
     public static string Status = "准备内置服务端";
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -94,6 +94,20 @@ public sealed class LocalEmbeddedServer : MonoBehaviour
                 leased = bridge.CallStatic<bool>("acquireGame", activity);
             if (!leased) { Status = "存档管家正在处理文件，完成后将继续启动"; yield return new WaitForSecondsRealtime(.3f); }
         }
+        try
+        {
+            LocalDataMods.UseRoot(workspace);
+            contentSelection = LocalPortraitEditor.ReadAndroidContentSelection(workspace);
+            LocalContentPackages.UseRuntimeSelection(contentSelection);
+            LocalDevPanel.Install();
+            using (var support = new AndroidJavaClass("local.bnsm.bridge.LocalSupport"))
+                support.CallStatic("setLocalToolsEnabled", LocalContentPackages.LocalToolsEnabled);
+        }
+        catch (Exception error)
+        {
+            Status = "模组加载失败，请退出游戏并在战灵助手中检查模组。" + error.Message;
+            yield break;
+        }
         using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
         using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
         using (var bridge = new AndroidJavaClass("local.bnsm.bridge.EmbeddedService"))
@@ -113,6 +127,8 @@ public sealed class LocalEmbeddedServer : MonoBehaviour
         while (!selected) yield return null;
         if (operation == null) StartHost();
     }
+    private string contentSelection;
+
     private void StartHost()
     {
         if (archive == null) { Status = "正在准备内置服数据，请稍候"; return; }
@@ -124,7 +140,7 @@ public sealed class LocalEmbeddedServer : MonoBehaviour
         using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
         using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
         using (var bridge = new AndroidJavaClass("local.bnsm.bridge.EmbeddedService")) bridge.CallStatic("start", activity);
-        Begin(async () => { await Bnsm.UnityHost.Host.Start(archive, workspace, evidence); }, "内置服务端已就绪");
+        Begin(async () => { await Bnsm.UnityHost.Host.Start(archive, workspace, evidence, contentSelection); }, "内置服务端已就绪");
     }
     private void Begin(Func<Task> action, string message)
     {
@@ -175,7 +191,7 @@ public sealed class LocalEmbeddedServer : MonoBehaviour
         {
             string path = Path.GetFullPath(command.Substring(7));
             if (path != Path.Combine(cache, "embedded-import.zip")) { Toast("导入路径无效"); return; }
-            Begin(async () => { await Bnsm.UnityHost.Host.Import(workspace, path); selected = true; await Bnsm.UnityHost.Host.Start(archive, workspace, evidence); }, "旧存档已作为独立存档导入；请返回标题重新登录");
+            Begin(async () => { await Bnsm.UnityHost.Host.Import(workspace, path); selected = true; await Bnsm.UnityHost.Host.Start(archive, workspace, evidence, contentSelection); }, "旧存档已作为独立存档导入；请返回标题重新登录");
         }
     }
     [UnityEngine.Scripting.Preserve]

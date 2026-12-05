@@ -41,12 +41,14 @@ internal static class ActivityTest
             GsReceivePromotionRewardRequest Claim(uint id,uint goal)=>new(){keyInfo=peer.Key,eventId=id,dataId=goal,promotionType=BscTable.PROMOTION_TYPE.PROMOTION_TYPE_CONTENTS_MISSION};
             string State()=>JsonSerializer.Serialize(new{p.Activities,p.ActivityReceipts,p.Gold,p.CashPoint,p.Inventory});
             async Task Bad(GsReceivePromotionRewardRequest req,string label){string state=State();await peer.Request<FailPacket>(GameServerCommand.GS_RECEIVE_PROMOTION_REWARD_REQUEST,req,false);Check(State()==state,label+" is atomic");}
-            var config=new ActivityCatalog(root);Check(config.Events.Count==11&&config.Events.Sum(e=>e.Goals.Count)==36,"Eleven playable groups and thirty-six reward goals");
-            var info=await Info();Check(info.debugEnable&&info.promotionInfo.Count==36,"Native event progress is populated");
+            var config=new ActivityCatalog(root);Check(config.Events.Count==12&&config.Events.Sum(e=>e.Goals.Count)==39,"Twelve playable groups and thirty-nine reward goals");
+            var info=await Info();Check(info.debugEnable&&info.promotionInfo.Count==89,"Native event progress, package quotas and water-note festival progress are populated");
             var defs=await peer.Request<GsGetDebugPromotionInfoOk>(GameServerCommand.GS_GET_DEBUG_PROMOTION_DATA_REQUEST,new GsGetDebugPromotionInfoRequest{keyInfo=peer.Key});
-            Check(defs.totalCount==11&&defs.currentCount==11&&defs.promotionDataList.Count==11,"Native promotion definitions complete their multipart contract");
+            Check(defs.totalCount==20&&defs.currentCount==20&&defs.promotionDataList.Count==20&&
+                defs.promotionDataList.Any(e=>e.Id==LocalFestivalInfo.EventId)&&defs.promotionDataList.Any(e=>e.Id==LocalStoryChapter.BountyEvent),
+                "Native promotion definitions include the festival and bounty board and complete their multipart contract");
             Check(LocalRuntime.SerializeReplyParts(defs).All(b=>b.Length+WireCodec.HeaderSize<=WireCodec.MaxPacketSize),"Definition parts fit original client packets");
-            Check(defs.promotionDataList.All(e=>e.PromotionStyle==BscTable.PROMOTION_STYLE.PROMOTION_STYLE_CONTENTS_BANNER_MISSION&&e.PromotionInfoList.All(g=>g.ItemId.Count==g.Quantity.Count&&g.Quantity.All(n=>n>0))),"Native goal text and displayed rewards agree with the server configuration");
+            Check(defs.promotionDataList.All(e=>(e.PromotionStyle==BscTable.PROMOTION_STYLE.PROMOTION_STYLE_CONTENTS_BANNER_MISSION||LocalWaterNoteFestival.Contains(e.Id)||e.Id==LocalWaterNoteActivity.EventId&&e.PromotionStyle==BscTable.PROMOTION_STYLE.PROMOTION_STYLE_PACKAGE)&&e.PromotionInfoList.All(g=>g.ItemId.Count==g.Quantity.Count&&g.Quantity.All(n=>n>0))),"Native goal text, package styles and displayed rewards agree with the server configuration");
             var notice=await peer.Request<GsGetSystemNoticeOk>(GameServerCommand.GS_GET_SYSTEM_NOTICE_REQUEST,new GsGetSystemNoticeRequest{keyInfo=peer.Key});Check(notice.noticeList.Count==3&&notice.noticeList.Sum(x=>x.Length)<240,"Announcements reduced to three concise entries");
             await Bad(Claim(1,1),"Unknown activity");await Bad(Claim(900001,999),"Unknown goal");var wrong=Claim(900001,1);wrong.promotionType=BscTable.PROMOTION_TYPE.PROMOTION_TYPE_CASH_CHARGE;await Bad(wrong,"Forged promotion type");
             await Bad(Claim(900002,1),"Incomplete progress");

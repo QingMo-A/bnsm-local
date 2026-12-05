@@ -19,11 +19,11 @@ internal static class CraftingTest
         ulong day=(ProtocolRouter.Now+8*3600)/86400;p.AttendanceDays=1;p.AttendanceLastDay=day;p.AttendanceVipClaimedDay=day;p.ShortTermDays=1;p.ShortTermLastDay=day;
         Directory.CreateDirectory(output);File.WriteAllText(Path.Combine(output,"players.json"),JsonSerializer.Serialize(new[]{p},new JsonSerializerOptions {WriteIndented=true}));
     }
-    public static async Task Run(string root)
+    public static async Task Run(string root,string? output=null)
     {
         var protectedFiles=new[]{Path.Combine(root,"LocalServer/saves/players.json"),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BnsmLocalGame")};
         var hashes=protectedFiles.SelectMany(x=>File.Exists(x)?new[]{x}:Directory.Exists(x)?Directory.GetFiles(x,"players.json",System.IO.SearchOption.AllDirectories):[]).ToDictionary(x=>x,x=>SHA256.HashData(File.ReadAllBytes(x)));
-        string save=Path.Combine(root,"verification/crafting",Guid.NewGuid().ToString("N"));
+        string save=Path.Combine(output??Path.Combine(root,"verification/crafting"),Guid.NewGuid().ToString("N"));
         var checks=new List<string>();void Check(bool value,string text) {if(!value)throw new Exception(text);checks.Add(text);}
         T Read<T>(byte[] bytes)=>(T)WireCodec.Deserialize(typeof(T),bytes)!;
         var codec=new WireCodec(JsonSerializer.Deserialize<int[]>(File.ReadAllText(Path.Combine(root,"LocalServer/data/packet-keys.json")))!);
@@ -104,7 +104,7 @@ internal static class CraftingTest
         await Reject(GameServerCommand.GS_ITEM_CRAFT_REQUEST,new GsItemCraftRequest {keyInfo=key,targetItemId=120101004},"Gem target sent to material-craft endpoint");
         // Cover all actual same-version paths rather than a few hardcoded IDs.
         int refineCount=0,awakeCount=0,gemCount=0;
-        foreach(var source in c.Items.Where(x=>x.ItemType==BscTable.ITEM_TYPE.ITEM_TYPE_EQUIPMENT)) {
+        foreach(var source in c.Items.Where(x=>x.ItemType==BscTable.ITEM_TYPE.ITEM_TYPE_EQUIPMENT&&!c.StoryForgeSources.ContainsKey(x.Id))) {
             foreach(bool awaken in new[]{false,true}) {
                 int next=awaken?source.AwakningNextId:source.Next1Id;if(next==0)continue;
                 var instance=Grant(source);Materials(source,awaken);uint before=p.Gold;
@@ -126,7 +126,10 @@ internal static class CraftingTest
         Check(inv.UserItemList.Single(x=>x.itemSeq==gear.Sequence).itemID==gear.ItemId&&inv.UserItemList.Single(x=>x.itemSeq==gear.Sequence).cardSeq==1,"Fresh inventory query reports the upgraded worn equipment with one instance");
         Check(inv.UserItemList.Where(x=>c.Items.First(i=>i.Id==x.itemID).ItemType!=BscTable.ITEM_TYPE.ITEM_TYPE_EQUIPMENT).All(x=>x.itemSeq==0),"Login inventory indexes all materials and gems as native zero-serial stackables");
         Check(hashes.All(x=>SHA256.HashData(File.ReadAllBytes(x.Key)).SequenceEqual(x.Value)),"All production and shared profile saves remain byte-identical");
-        File.WriteAllText(Path.Combine(root,"evidence/crafting-protocol-test.json"),JsonSerializer.Serialize(new {passed=true,checkCount=checks.Count,refineCount,awakeCount,gemCount,checks},new JsonSerializerOptions {WriteIndented=true}));
+        if(output==null)output=Path.Combine(root,"evidence");
+        Directory.CreateDirectory(output);
+        string coreSha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(LocalRuntime).Assembly.Location))).ToLowerInvariant();
+        File.WriteAllText(Path.Combine(output,"crafting-protocol-test.json"),JsonSerializer.Serialize(new {passed=true,checkCount=checks.Count,refineCount,awakeCount,gemCount,coreSha256,checks},new JsonSerializerOptions {WriteIndented=true}));
         Console.WriteLine($"Crafting protocol: {checks.Count}/{checks.Count}; original paths refinement={refineCount}, awakening={awakeCount}, gem={gemCount}");
     }
 }

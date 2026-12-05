@@ -91,6 +91,7 @@ internal sealed class GameCatalog
     public readonly List<BscTable.CardEnchantData> CardEnchants;
     public readonly HashSet<int> SkillIds;
     public readonly Dictionary<int,BscTable.SkillData> Skills;
+    public readonly Dictionary<int,BscTable.SkillEffectData> SkillEffects;
     public readonly Dictionary<int,BscTable.SkillEnchantData> SkillEnchants;
     public readonly List<BscTable.RecipeData> Recipes;
     public readonly List<BscTable.BoxData> Boxes;
@@ -153,6 +154,19 @@ internal sealed class GameCatalog
         CashProducts = Read<BscTable.CashProductDataTable>("CashProductDataTable").List;
         BuyCashProducts = Read<BscTable.BuyCashDataTable>("BuyCashDataTable").List;
         Skins = Read<BscTable.CardSkinDataTable>("CardSkinDataTable").List;
+        if (Skins.Any(skin => skin.Id == LocalQinSkin.Id))
+            throw new InvalidDataException("Local Qin skin ID collision.");
+        Skins.Add(LocalQinSkin.CreateSkin(Skins.Single(skin => skin.Id == LocalQinSkin.ReferenceSkinId),
+            nativeCardsById[LocalQinSkin.AncestorId]));
+        foreach (var skin in LocalCosmeticSkins.Entries) {
+            if (Skins.Any(row => row.Id == skin.Id)) throw new InvalidDataException("Cosmetic skin ID collision.");
+            Skins.Add(skin.Skin(nativeCardsById[skin.AncestorId]));
+        }
+        foreach (var skin in LocalDataMods.Active.Skins.Values)
+        {
+            if (Skins.Any(row => row.Id == skin.Rule.Id)) throw new InvalidDataException("Mod skin ID collision: " + skin.Rule.Id);
+            Skins.Add(skin.Row(nativeCardsById.GetValueOrDefault(skin.Rule.Ancestor)));
+        }
         Helpers = Read<BscTable.HelperDataTable>("HelperDataTable").List;
         HelperRewards = Read<BscTable.HelperRewardDataTable>("HelperRewardDataTable").List;
         PlayerStates = Read<BscTable.PlayerStateDataTable>("PlayerStateData").List;
@@ -168,10 +182,11 @@ internal sealed class GameCatalog
         EvilWarPlayers = Read<BscTable.EvilWarPcDataTable>("EvilWarPcDataTable").List;
         Training = Read<BscTable.TrainDataTable>("TrainingcampTable").List;
         Transcendence = Read<BscTable.TranscendenceDataTable>("TranscendenceDataTable").List;
-        foreach (var row in LocalCardRegistry.TranscendenceRows(id=>Transcendence.Single(original=>original.CardId==id)))
+        foreach (var row in LocalCardRegistry.TranscendenceRows(id=>Transcendence.SingleOrDefault(original=>original.CardId==id)))
         {
-            if (Transcendence.Any(original=>original.CardId==row.CardId))
+            if (Transcendence.Any(original=>original.CardId==row.CardId) && !LocalDataMods.HasRow("Transcendence", row.CardId))
                 throw new InvalidDataException("Registered transcendence card ID collision: "+row.CardId);
+            Transcendence.RemoveAll(original=>original.CardId==row.CardId);
             Transcendence.Add(row);
         }
         Formations = Read<BscTable.FormationDataTable>("FormationTable").List;
@@ -185,6 +200,18 @@ internal sealed class GameCatalog
         Items = Read<BscTable.ItemDataTable>("ItemDataTable").List;
         foreach (string table in new[] { "EquipmentDataTable", "GemDataTable", "EmpowerItemDataTable", "CardSkinItemTable", "HelperClothesDataTable", "EventItemDataTable" })
             Items.AddRange(Read<BscTable.ItemDataTable>(table).List);
+        if (Items.Any(item => item.Id == LocalQinSkin.Id))
+            throw new InvalidDataException("Local Qin skin item ID collision.");
+        Items.Add(LocalQinSkin.CreateItem());
+        foreach (var skin in LocalCosmeticSkins.Entries) {
+            if (Items.Any(item => item.Id == skin.Id)) throw new InvalidDataException("Cosmetic item ID collision.");
+            Items.Add(skin.Item());
+        }
+        foreach (var skin in LocalDataMods.Active.Skins.Values)
+        {
+            if (Items.Any(item => item.Id == skin.Rule.Id)) throw new InvalidDataException("Mod skin item ID collision: " + skin.Rule.Id);
+            Items.Add(skin.Item());
+        }
         if(Items.Any(x=>LocalHelperCostumeDefinition.IsItem(x.Id)))throw new InvalidDataException("Local helper outfit ID collision");
         for(int i=0;i<=LocalHelperCostumeDefinition.MaxEnchant;i++) {
             int id=LocalHelperCostumeDefinition.FirstItemId+i;
@@ -205,11 +232,15 @@ internal sealed class GameCatalog
             if (originalItems.ContainsKey(gear.Id)) throw new InvalidDataException($"Registered equipment ID collision: {gear.Id}");
             Items.Add(gear);
         }
+        int waterNoteIndex=Items.FindIndex(x=>x.Id==LocalWaterNoteActivity.NoteItemId);
+        if(waterNoteIndex<0)throw new InvalidDataException("Original water-note item is unavailable");
+        Items[waterNoteIndex]=LocalWaterNoteActivity.Item(Items[waterNoteIndex]);
         ItemsById=Items.GroupBy(x=>x.Id).ToDictionary(x=>x.Key,x=>x.First());
         Contents = Read<BscTable.ContentDataTable>("ContentDataTable").List;
         CardProcesses=Read<BscTable.ItemCardProcessDataTable>("ItemCardProcessData");
         CardEnchants=Read<BscTable.CardEnchantDataTable>("CardEnchantDataTable").List;
         Skills=Read<BscTable.SkillDataTable>("SkillDataTable").List.ToDictionary(x=>x.Id);
+        SkillEffects=Read<BscTable.SkillEffectDataTable>("SkillEffectTable").List.ToDictionary(x=>x.Id);
         if(enableOriginalCardPrototype){
             if(Skills.Keys.Any(LocalOriginalCardDefinition.IsSkill))throw new InvalidDataException("Original-card skill ID collision");
             for(int i=0;i<2;i++)
@@ -226,10 +257,16 @@ internal sealed class GameCatalog
                 Skills.Add(id, entry.CreateSkill(id, original => Skills[original], original => nativeCardsById[original]));
             }
         }
+        var effectTemplates = LocalDataMods.Active.Rows.Values.Where(row => row.Table == "Effect").Select(row => row.TemplateId).ToHashSet();
+        foreach (var entry in LocalCardRegistry.Entries)
+            for (int id = entry.FirstEffectId; id < entry.FirstEffectId + entry.EffectCount; id++)
+                if (LocalDataMods.HasRow("Effect", id) || effectTemplates.Contains(id)) SkillEffects[id] = entry.CreateEffect(id, key => SkillEffects[key]);
+        LocalDataMods.ApplyTable("Skill", Skills);
+        LocalDataMods.ApplyTable("Effect", SkillEffects);
         SkillIds=Skills.Keys.ToHashSet();
         SkillEnchants=Read<BscTable.SkillEnchantDataTable>("SkillEnchantDataTable").List.ToDictionary(x=>x.SkillEnchantGroupID);
-        foreach (var group in LocalCardRegistry.EnchantGroups(id => SkillEnchants[id]))
-            SkillEnchants.Add(group.SkillEnchantGroupID, group);
+        foreach (var group in LocalCardRegistry.EnchantGroups(id => SkillEnchants.GetValueOrDefault(id)))
+            SkillEnchants[group.SkillEnchantGroupID] = group;
         Recipes=Read<BscTable.RecipeDataTable>("RecipeDataTable").List;
         Expenses = Read<BscTable.ExpenseWeightDataTable>("ExpenseWeightDataTable"); Expenses.MakeMap();
         Numbers = Read<BscTable.NumberDataTable>("NumberTable").List.ToDictionary(x => x.Alias,x => x.Num);
@@ -279,6 +316,7 @@ internal sealed class GameCatalog
             foreach (var chapter in LocalAdventureChapter53.Chapters)
                 stageWaves.Add((normal, (uint)chapter.Id), chapter.MakeBattle(stageWaves[(normal, (uint)chapter.TemplateId)]));
         }
+        var adventureNpcIds = Read<BscTable.CardDataTable>("NpcDataTable").List.Select(card => card.Id).ToHashSet();
         foreach (var chapter in LocalStoryChapter.All)
         {
             const BscTable.GAME_DIFFICULTY normal = BscTable.GAME_DIFFICULTY.DIFFICULTY_NORMAL;
@@ -286,7 +324,12 @@ internal sealed class GameCatalog
                 !stageWaves.TryGetValue((normal, (uint)chapter.TemplateId), out var template) ||
                 chapter.RequiredHero != 0 && !Cards.Any(card => card.Id == chapter.RequiredHero))
                 throw new InvalidDataException($"Invalid story stage or prerequisite hero: {chapter.Id}");
-            var waves = template.WaveList.GroupBy(wave => wave.Id).OrderBy(group => group.Key).ToArray();
+            if (chapter.Encounters.SelectMany(wave => wave.Cards).Any(id => id != 0 && FindCard(id) == null && !adventureNpcIds.Contains(id)) ||
+                chapter.TrialLoanCards.Any(id => !UsableHeroes.Any(card => card.Id == id &&
+                    card.Talent is BscTable.CARD_TALENT.CARD_TALENT_A or BscTable.CARD_TALENT.CARD_TALENT_S)))
+                throw new InvalidDataException($"Unknown enemy or invalid loan card: {chapter.Id}");
+            var waves = (chapter.Encounters.Length == 0 ? template : chapter.MakeBattle(template)).WaveList
+                .GroupBy(wave => wave.Id).OrderBy(group => group.Key).ToArray();
             if (waves.Length == 0 || chapter.WaveIds.Length != 0 &&
                 (chapter.WaveIds.Length != waves.Length || waves.Where((wave, index) => !wave.Any(row => row.ProbId == chapter.WaveIds[index])).Any()))
                 throw new InvalidDataException($"Invalid fixed story waves: {chapter.Id}");
@@ -299,14 +342,22 @@ internal sealed class GameCatalog
                     throw new InvalidDataException($"Unknown story reward: {chapter.Id}");
             foreach (int id in chapter.FirstReward.EquipmentBlanks)
             {
-                if (!ItemsById.TryGetValue(id, out var blank) || blank.ItemType != BscTable.ITEM_TYPE.ITEM_TYPE_EQUIPMENT ||
-                    blank.Next1Id <= 0 || !ItemsById.ContainsKey(blank.Next1Id) ||
-                    blank.Material1Id.Count != blank.Material1Value.Count ||
-                    blank.Material1Id.Any(material => !ItemsById.ContainsKey(material)) ||
-                    !StoryForgeSources.TryAdd(id, chapter))
+                if (!ItemsById.TryGetValue(id, out var blank) ||
+                    !ItemsById.TryGetValue(blank.Next1Id, out var target) ||
+                    LocalEquipmentForge.Build(blank, target, false, material => ItemsById.GetValueOrDefault(material),
+                        type => CardProcesses.List.FirstOrDefault(process => process.ProcessType == type)?.ProcessDataList) == null)
                     throw new InvalidDataException($"Invalid or duplicate story equipment blank: {chapter.Id}/{id}");
+                if (!StoryForgeSources.TryAdd(id, chapter) && (string.IsNullOrEmpty(chapter.FirstReward.ClaimKey) ||
+                    StoryForgeSources[id].FirstReward.ClaimKey != chapter.FirstReward.ClaimKey))
+                    throw new InvalidDataException($"Unrelated chapters grant the same forge blank: {chapter.Id}/{id}");
             }
         }
+        LocalDataMods.ValidateReferences((table, id) => table switch
+        {
+            "Card" => FindCard(id), "Skill" => Skills.GetValueOrDefault(id),
+            "Effect" => SkillEffects.GetValueOrDefault(id) ?? LocalCardRegistry.FindEffect(id)?.CreateEffect(id, key => SkillEffects[key]),
+            "Enchant" => SkillEnchants.GetValueOrDefault(id), "Transcendence" => Transcendence.SingleOrDefault(row => row.CardId == id), _ => null
+        });
         System.Console.WriteLine($"Catalog: {Cards.Count} original cards, {Stages.Count} normal battle stages.");
         System.Console.WriteLine($"Difficulty stages: normal={Stages.Count}, hard={HardStages.Count}, legend={LegendStages.Count}" +
             (MissingStageFields.Count > 0 ? $", missing field tables={string.Join(",", MissingStageFields)}" : ""));

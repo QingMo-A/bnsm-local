@@ -8,7 +8,7 @@ internal sealed partial class ProtocolRouter
     {
         if(name=="GS_FETCH_PUBLIC_CHAT_MESSAGE_REQUEST") {
             var fetch=(GsFetchPublicChatMessageRequest)request!;
-            var result=new GsFetchPublicChatMessageOk();result.msgList.AddRange(worldChat.Fetch(fetch.lastMsgSeq,fetch.beforeMsgSeq));return ok(result);
+            var result=new GsFetchPublicChatMessageOk();result.msgList.AddRange(worldChat.Fetch(fetch.lastMsgSeq,fetch.beforeMsgSeq,showSourceNotice:!Dedicated));return ok(result);
         }
         if(name=="GS_SEND_PUBLIC_CHAT_MESSAGE_REQUEST") {
             var send=(GsSendPublicChatMessageRequest)request!;
@@ -100,6 +100,7 @@ internal sealed class AmbientWorldChat
         public ulong Time {get;set;}
         public uint Uid {get;set;}
         public string Name {get;set;}="";
+        public string Account {get;set;}="";
         public uint Level {get;set;}
         public uint AvatarId {get;set;}
         public uint AvatarLevel {get;set;}=1;
@@ -130,6 +131,8 @@ internal sealed class AmbientWorldChat
         public uint LastSequence {get;set;}
         public List<Entry> Messages {get;set;}=[];
         public ulong NextAmbientAt {get;set;}
+        public ulong NextSourceNoticeAt {get;set;}
+        public int SourceNoticeIndex {get;set;}
         /// <summary>底噪（广告/求带/水贴）的下一条时间。与 NextAmbientAt 各自独立计时。</summary>
         public ulong NextChatterAt {get;set;}
         /// <summary>
@@ -153,6 +156,10 @@ internal sealed class AmbientWorldChat
     private readonly bool chatterEnabled;
     private readonly object gate=new();
     private static readonly JsonSerializerOptions Options=new() {WriteIndented=true};
+    private static readonly string[] SourceNotices=[
+        "【系统提醒】QQ群 1135026866。战斗吧剑灵本地版免费，请通过群公告核对下载来源。",
+        "【系统提醒】QQ群 1135026866。谨防倒卖和来历不明的安装包。若已付费，请联系卖家退款。"
+    ];
     /// <summary>
     /// chatter 默认开。关掉只用于测试：应答逻辑的时序断言需要一条安静的频道，
     /// 底噪的真实感另外单独测，两者不该互相干扰。
@@ -187,7 +194,7 @@ internal sealed class AmbientWorldChat
         history.Pending.RemoveAll(p=>p.Actor<0 || p.Actor>=(residentActors?.Invoke()??settings.Actors).Count || p.ExpiresAt<now || !ValidText(p.Text));
         if(history.NextAmbientAt==0)history.NextAmbientAt=now+(ulong)Pause();
         if(history.NextChatterAt==0)history.NextChatterAt=now+(ulong)ChatterPause();
-        if(settings.Enabled && history.Messages.Count==0) {
+        if(LocalActors.Count>0 && history.Messages.Count==0) {
             // Seed a complete short exchange, never leave a scripted question without its answer.
             var shortThreads=settings.Conversations.Where(t=>t.Count<=2).ToArray();
             var thread=shortThreads.Length>0?shortThreads[random.Next(shortThreads.Length)]:settings.Conversations[random.Next(settings.Conversations.Count)];
@@ -216,8 +223,9 @@ internal sealed class AmbientWorldChat
         var actor=cast[actorIndex%cast.Count];
         Add(new() {Time=when,Uid=actor.Uid,Name=actor.Name,Level=actor.Level,AvatarId=actor.CardId,Text=text,BotText=botText});
     }
-    private bool IsActor(uint uid)=>(residentActors?.Invoke()??settings.Actors).Any(a=>a.Uid==uid);
-    private bool RecentText(string text,ulong now,int window=7200)=>history.Messages.Where(m=>IsActor(m.Uid) && m.Time+(ulong)window>=now).TakeLast(160)
+    private bool IsActor(Entry message)=>LocalQingMoIdentity.Matches(message.Uid,message.Account)||
+        (residentActors?.Invoke()??settings.Actors).Any(a=>a.Uid==message.Uid);
+    private bool RecentText(string text,ulong now,int window=7200)=>history.Messages.Where(m=>IsActor(m) && m.Time+(ulong)window>=now).TakeLast(160)
         .Any(m=>WorldChatDialogue.Normalize(m.BotText.Length>0?m.BotText:m.Text)==WorldChatDialogue.Normalize(text));
 
     /// <summary>
@@ -233,7 +241,7 @@ internal sealed class AmbientWorldChat
         if(now<=history.LastTickAt+2)return;
         history.LastTickAt=now;
         bool removed=history.Pending.RemoveAll(p=>p.ExpiresAt<now)>0;
-        if(!settings.Enabled || now<history.QuietUntil){if(removed)Save();return;}
+        if(LocalActors.Count==0 || now<history.QuietUntil){if(removed)Save();return;}
         // 玩家的回应优先，其次才是剧本，最后才是底噪。
         if(StepReply(now))return;
         if(StepScript(now))return;
@@ -252,7 +260,7 @@ internal sealed class AmbientWorldChat
         bool current=next.TargetUid==0 || history.Messages.LastOrDefault(m=>m.Uid==next.TargetUid)?.Sequence==next.SourceSequence;
         if(current && !RecentText(next.Text,now)) {
             string text=next.Text;
-            if(next.TargetUid!=0 && history.Messages.Where(m=>!IsActor(m.Uid) && m.Time+120>=now).Select(m=>m.Uid).Distinct().Take(2).Count()>1) {
+            if(next.TargetUid!=0 && history.Messages.Where(m=>!IsActor(m) && m.Time+120>=now).Select(m=>m.Uid).Distinct().Take(2).Count()>1) {
                 string nick=history.Messages.Last(m=>m.Uid==next.TargetUid).Name;
                 if(nick.Length+text.Length+1<=100)text=nick+"，"+text;
             }
@@ -304,12 +312,23 @@ internal sealed class AmbientWorldChat
         return true;
     }
 
-    internal List<PKChatMessage> Fetch(uint last,uint before) {
+    internal List<PKChatMessage> Fetch(uint last,uint before,bool showSourceNotice=false) {
         lock(gate) {
             Tick();
+            if(showSourceNotice&&before==0)PostSourceNotice(timeSource());
             var messages=history.Messages.Where(m=>before!=0 ? m.Sequence<before : m.Sequence>last).OrderByDescending(m=>m.Sequence).Take(10);
             return messages.Select(ToPacket).ToList();
         }
+    }
+    private void PostSourceNotice(ulong now)
+    {
+        if(!settings.Enabled||now<history.NextSourceNoticeAt||now<history.QuietUntil)return;
+        int index=Math.Clamp(history.SourceNoticeIndex,0,SourceNotices.Length-1);
+        Add(new(){Time=now,Uid=LocalQingMoIdentity.Uid,Name=LocalQingMoIdentity.Name,Account=LocalQingMoIdentity.Account,
+            Level=99,AvatarId=settings.Actors[0].CardId,Text=SourceNotices[index]});
+        history.SourceNoticeIndex=(index+1)%SourceNotices.Length;
+        history.NextSourceNoticeAt=now+86400;
+        Save();
     }
     private int ChooseActor(string topic,Conversation context,int addressed,ulong now) {
         var actors=residentActors?.Invoke()??settings.Actors;
@@ -375,5 +394,5 @@ internal sealed class AmbientWorldChat
         }
     }
     private static PKChatMessage ToPacket(Entry e)=>new() {type=ChatType.CHAT_TYPE_PUBLIC,senderUid=e.Uid,message=e.Text,timeStamp=e.Time,chatSeq=e.Sequence,
-        senderCommonInfo=new PKUserCommonInfo {nick=e.Name,level=e.Level},leaderCardInfo=new PKUserLeaderCardInfo {cardID=e.AvatarId,cardLevel=e.AvatarLevel,cardSkinId=e.AvatarSkin}};
+        senderCommonInfo=new PKUserCommonInfo {nick=e.Name,level=e.Level,account=e.Account},leaderCardInfo=new PKUserLeaderCardInfo {cardID=e.AvatarId,cardLevel=e.AvatarLevel,cardSkinId=e.AvatarSkin}};
 }

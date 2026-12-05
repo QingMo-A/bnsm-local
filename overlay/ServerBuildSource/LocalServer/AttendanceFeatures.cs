@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Globalization;
 using ProtoBuf;
 
 /// <summary>
@@ -11,10 +12,7 @@ using ProtoBuf;
 ///   NORMAL —— 今天已领普档，且该格 <c>VipLevel&gt;0</c> 并达到玩家 VIP，客户端允许**再领一次同一格**
 ///   VIP    —— 今天没有可领的了
 ///
-/// ⚠️ 一个必须守住的不变式：<c>BscDailyEventPopup.DoHide</c> 的守卫是
-/// <c>status != NONE &amp;&amp; !currentShortTermAttendanceRewardFalg</c> 才允许关窗。
-/// 也就是说只要下发 NONE，客户端就认为"月度还有东西没领"，关闭按钮会被隐藏、窗口关不掉。
-/// 因此**宁可下发 VIP 也绝不能在无奖可领时下发 NONE**，否则玩家会被卡在签到窗里。
+/// 客户端的亮格提示与领奖接口使用同一套日期和可领取判断。
 /// </summary>
 internal sealed class AttendanceRules
 {
@@ -60,8 +58,7 @@ internal sealed class AttendanceRules
 
     public IReadOnlyList<DaySpec> ShortTermDays { get; }
     public IReadOnlyList<OperationSpec> Operations { get; }
-    /// <summary>月度签到表：客户端渲染用的同一份原始表，服务端据此决定发什么。</summary>
-    public BscTable.RewardLoginDataTable? MonthlyRewards { get; }
+    private readonly Dictionary<int, BscTable.RewardLoginData> monthlyRows = [];
 
     public AttendanceRules(string root)
     {
@@ -71,7 +68,11 @@ internal sealed class AttendanceRules
             : new Root();
         ShortTermDays = config.ShortTerm.Days;
         Operations = config.Operations.Items;
-        MonthlyRewards = ReadTable<BscTable.RewardLoginDataTable>(root, "RewardLoginDataTable");
+        var table = ReadTable<BscTable.RewardLoginDataTable>(root, "RewardLoginDataTable");
+        if (table != null)
+            foreach (var row in table.List)
+                if (DateTime.TryParseExact(row.OpenDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+                    monthlyRows.TryAdd(date.Year * 100 + date.Month, row);
     }
 
     private static T? ReadTable<T>(string root, string name) where T : class
@@ -84,6 +85,8 @@ internal sealed class AttendanceRules
 
     /// <summary>UTC+8 的日序号，与 <c>RefreshTime</c> 里的日界一致。</summary>
     public static ulong DayIndex(ulong now) => (now + 8 * 3600) / 86400;
+
+    internal static DateTime CalendarDate(ulong now) => DateTimeOffset.FromUnixTimeSeconds((long)now).UtcDateTime.AddHours(8).Date;
 
     internal bool ResourceAllOpen(ulong now)
     {
@@ -137,24 +140,46 @@ internal sealed class AttendanceRules
         return start <= time && time <= end ? spec.Value : 1;
     }
 
-    /// <summary>
-    /// 按 UTC+8 当前年月找当月签到行；表止于某年时回退到表内最后一行，
-    /// 避免跨年后签到整个失效（客户端自己按年月匹配，补表由 tools/patch-attendance-table.py 负责）。
-    /// </summary>
-    public BscTable.RewardLoginData? MonthlyRow(ulong now)
+    public BscTable.RewardLoginData? MonthlyRow(ulong now) => MonthlyRow(CalendarDate(now));
+
+    private BscTable.RewardLoginData? MonthlyRow(DateTime date) => monthlyRows.GetValueOrDefault(date.Year * 100 + date.Month);
+
+    internal readonly record struct MonthlyState(uint Days, AttendanceRewardStatus Status, BscTable.LoginRewardInfo? Reward);
+
+    internal MonthlyState MonthlyProgress(LocalPlayer player, ulong now, uint vipGrade)
     {
-        if (MonthlyRewards == null || MonthlyRewards.List.Count == 0) return null;
-        DateTime local = DateTimeOffset.FromUnixTimeSeconds((long)now).UtcDateTime.AddHours(8);
-        BscTable.RewardLoginData? fallback = null;
-        foreach (var row in MonthlyRewards.List)
+        DateTime date = CalendarDate(now);
+        ulong today = DayIndex(now);
+        ulong monthStart = today - (ulong)(date.Day - 1);
+        int monthLength = DateTime.DaysInMonth(date.Year, date.Month);
+        var rewards = MonthlyRow(date)?.LoginRewardList;
+        int rewardDays = 0;
+        if (rewards != null)
+            while (rewardDays < Math.Min(monthLength, rewards.Count) && IsMonthlyReward(rewards[rewardDays]))
+                rewardDays++;
+
+        ulong lastDay = player.AttendanceLastDay;
+        // Legacy saves carried the count across months. Keep only progress that can
+        // fit between the start of this month and the last recorded claim date.
+        uint days = 0;
+        if (lastDay >= monthStart && lastDay - monthStart < (ulong)monthLength)
+            days = Math.Min(player.AttendanceDays, (uint)Math.Min(rewardDays, (int)(Math.Min(lastDay, today) - monthStart + 1)));
+
+        if (lastDay < today && days < rewardDays && days < date.Day)
+            return new(days, AttendanceRewardStatus.ATTENDANCE_REWARD_NONE, rewards![(int)days]);
+
+        if (lastDay == today && days > 0 && days == player.AttendanceDays && player.AttendanceVipClaimedDay < today)
         {
-            if (!DateTime.TryParse(row.OpenDate, out var open)) continue;
-            if (open.Year == local.Year && open.Month == local.Month) return row;
-            // 表按月份升序，最后一条就是最近的模板
-            if (fallback == null || open > DateTime.Parse(fallback.OpenDate)) fallback = row;
+            var reward = rewards![(int)days - 1];
+            if (reward.VipLevel > 0 && reward.VipLevel <= vipGrade)
+                return new(days, AttendanceRewardStatus.ATTENDANCE_REWARD_NORMAL, reward);
         }
-        return fallback;
+        return new(days, AttendanceRewardStatus.ATTENDANCE_REWARD_VIP, null);
     }
+
+    private static bool IsMonthlyReward(BscTable.LoginRewardInfo reward) => reward.ItemQuantity > 0 &&
+        (reward.RewardIdType is BscTable.REWARD_TYPE.REWARD_TYPE_GOLD or BscTable.REWARD_TYPE.REWARD_TYPE_CASH or BscTable.REWARD_TYPE.REWARD_TYPE_STAMINA ||
+         reward.RewardIdType == BscTable.REWARD_TYPE.REWARD_TYPE_ITEM && reward.RewardId > 0);
 
     public static BscTable.REWARD_TYPE RewardType(string name) => name?.ToUpperInvariant() switch
     {
@@ -166,58 +191,51 @@ internal sealed class AttendanceRules
     };
 }
 
+[ProtoContract]
+internal sealed class LocalAttendanceOverviewReply
+{
+    [ProtoMember(1, IsRequired = true)] public uint totalShortTermAttendanceDay;
+    [ProtoMember(2)] public ulong shortTermAttendanceEndTime;
+    [ProtoMember(3)] public readonly List<PKShortTermAttendanceRewardItemInfo> rewardInfoList = [];
+    [ProtoMember(4)] public PKAttendanceInfo? attendanceInfo;
+}
+
 internal sealed partial class ProtocolRouter
 {
     private AttendanceRules? attendanceRules;
     private AttendanceRules Attendance => attendanceRules ??= new AttendanceRules(RootDirectory);
 
-    private ulong Today => AttendanceRules.DayIndex(Now);
-
-    /// <summary>当月签到表行；表缺失时返回空列表，签到整体降级为"只做短期"。</summary>
-    private IReadOnlyList<BscTable.LoginRewardInfo> MonthlyRewards =>
-        Attendance.MonthlyRow(Now)?.LoginRewardList ?? (IReadOnlyList<BscTable.LoginRewardInfo>)Array.Empty<BscTable.LoginRewardInfo>();
-
     private uint PlayerVipGrade(LocalPlayer p) => (uint)catalog.VipFor(p.VipExp).VipLv;
 
-    /// <summary>
-    /// 今天是否已经领过普档。存日序号而不是时间戳，跨日比较不受时区/分钟差影响。
-    /// </summary>
-    private bool MonthlyClaimedToday(LocalPlayer p) => p.AttendanceLastDay == Today;
+    private bool ShortTermAvailable(LocalPlayer p, ulong day) =>
+        p.ShortTermDays < (uint)Attendance.ShortTermDays.Count && p.ShortTermLastDay < day;
 
-    private bool ShortTermAvailable(LocalPlayer p) =>
-        p.ShortTermDays < (uint)Attendance.ShortTermDays.Count && p.ShortTermLastDay != Today;
+    private PKAttendanceInfo AttendanceInfo(LocalPlayer p) => AttendanceInfo(p, Now);
 
-    private AttendanceRewardStatus AttendanceStatus(LocalPlayer p)
+    private PKAttendanceInfo AttendanceInfo(LocalPlayer p, ulong now)
     {
-        if (!MonthlyClaimedToday(p)) return AttendanceRewardStatus.ATTENDANCE_REWARD_NONE;
-        // 今天的 VIP 加成档已经领过 → 今天没有可领的了
-        if (p.AttendanceVipClaimedDay == Today) return AttendanceRewardStatus.ATTENDANCE_REWARD_VIP;
-        // 每次现算而不用存档标记：玩家可能在领完普档之后才把 VIP 升上来
-        var rows = MonthlyRewards;
-        int index = (int)p.AttendanceDays - 1;
-        bool eligible = index >= 0 && index < rows.Count && rows[index].VipLevel > 0 && rows[index].VipLevel <= PlayerVipGrade(p);
-        return eligible ? AttendanceRewardStatus.ATTENDANCE_REWARD_NORMAL
-                        : AttendanceRewardStatus.ATTENDANCE_REWARD_VIP;
+        var month = Attendance.MonthlyProgress(p, now, PlayerVipGrade(p));
+        return new()
+        {
+            totalAttendanceDay = month.Days,
+            latestRewardTime = p.AttendanceLastTime,
+            attendanceRwardStatus = month.Status,
+            totalShortTermAttendanceDay = p.ShortTermDays,
+            currentShortTermAttendanceRewardFalg = ShortTermAvailable(p, AttendanceRules.DayIndex(now))
+        };
     }
 
-    private PKAttendanceInfo AttendanceInfo(LocalPlayer p) => new()
+    private LocalAttendanceOverviewReply ShortTermInfo(LocalPlayer p)
     {
-        totalAttendanceDay = p.AttendanceDays,
-        latestRewardTime = p.AttendanceLastTime,
-        attendanceRwardStatus = AttendanceStatus(p),
-        totalShortTermAttendanceDay = p.ShortTermDays,
-        currentShortTermAttendanceRewardFalg = ShortTermAvailable(p)
-    };
-
-    private GsGetShortTermAttendanceRewardInfoOk ShortTermInfo(LocalPlayer p)
-    {
+        ulong now = Now;
         var days = Attendance.ShortTermDays;
-        var result = new GsGetShortTermAttendanceRewardInfoOk
+        var result = new LocalAttendanceOverviewReply
         {
             totalShortTermAttendanceDay = p.ShortTermDays,
+            attendanceInfo = AttendanceInfo(p, now),
             // 客户端用这个时间算 isNewUser = endTime.Year > now.Year + 5，
             // 给一年后即可稳定落在"老玩家"分支。
-            shortTermAttendanceEndTime = Now + 365UL * 24 * 3600
+            shortTermAttendanceEndTime = now + 365UL * 24 * 3600
         };
         for (int i = 0; i < days.Count; i++)
         {
@@ -314,9 +332,11 @@ internal sealed partial class ProtocolRouter
     private Reply ReceiveAttendance(GsReceiveAttendanceRewardRequest request, LocalPlayer p,
         Func<object?, Reply> ok, Func<string, ServerErrorCode, Reply> fail)
     {
+        ulong now = Now;
+        ulong today = AttendanceRules.DayIndex(now);
         if (request.attendanceType == AttendanceType.ATENDANDE_SHORT)
         {
-            if (!ShortTermAvailable(p)) return fail("short-term attendance reward is not available today", ServerErrorCode.ERROR_OVER_MAX_COUNT);
+            if (!ShortTermAvailable(p, today)) return fail("short-term attendance reward is not available today", ServerErrorCode.ERROR_OVER_MAX_COUNT);
             uint day = p.ShortTermDays + 1;
             var spec = Attendance.ShortTermDays[(int)p.ShortTermDays];
             var reply = new GsReceiveAttendanceRewardOk
@@ -327,9 +347,9 @@ internal sealed partial class ProtocolRouter
             foreach (var reward in spec.Rewards)
                 ApplyReward(p, AttendanceRules.RewardType(reward.Type), reward.Id, reward.Count, reply);
             p.ShortTermDays = day;
-            p.ShortTermLastDay = Today;
-            p.AttendanceLastTime = Now;
-            reply.attendanceInfo = AttendanceInfo(p);
+            p.ShortTermLastDay = today;
+            p.AttendanceLastTime = now;
+            reply.attendanceInfo = AttendanceInfo(p, now);
             reply.coinInfo = Coins(p);
             store.Save();
             return ok(reply);
@@ -338,18 +358,9 @@ internal sealed partial class ProtocolRouter
         if (request.attendanceType != AttendanceType.ATENDANDE_MONTH)
             return fail("unknown attendance type", ServerErrorCode.ERROR_INVALID_ID);
 
-        var rows = MonthlyRewards;
-        if (rows.Count == 0) return fail("monthly attendance table is unavailable", ServerErrorCode.ERROR_INVALID_ID);
-
-        var status = AttendanceStatus(p);
-        bool vipPass = status == AttendanceRewardStatus.ATTENDANCE_REWARD_NORMAL;
-        int index = vipPass ? (int)p.AttendanceDays - 1 : (int)p.AttendanceDays;
-        if (index < 0 || index >= rows.Count)
-            return fail("no monthly attendance reward left", ServerErrorCode.ERROR_OVER_MAX_COUNT);
-        if (!vipPass && status != AttendanceRewardStatus.ATTENDANCE_REWARD_NONE)
-            return fail("today's monthly attendance reward is already claimed", ServerErrorCode.ERROR_OVER_MAX_COUNT);
-
-        var row = rows[index];
+        var monthly = Attendance.MonthlyProgress(p, now, PlayerVipGrade(p));
+        if (monthly.Reward is not { } row)
+            return fail("monthly attendance reward is not available today", ServerErrorCode.ERROR_OVER_MAX_COUNT);
         var monthReply = new GsReceiveAttendanceRewardOk
         {
             attendanceType = AttendanceType.ATENDANDE_MONTH,
@@ -360,18 +371,18 @@ internal sealed partial class ProtocolRouter
         };
         ApplyReward(p, row.RewardIdType, (uint)Math.Max(0, row.RewardId), row.ItemQuantity, monthReply);
 
-        if (vipPass)
+        if (monthly.Status == AttendanceRewardStatus.ATTENDANCE_REWARD_NORMAL)
         {
             // 第二档：同一条奖励再发一次，记下今天的 VIP 档已领
-            p.AttendanceVipClaimedDay = Today;
+            p.AttendanceVipClaimedDay = today;
         }
         else
         {
-            p.AttendanceDays++;
-            p.AttendanceLastDay = Today;
+            p.AttendanceDays = monthly.Days + 1;
+            p.AttendanceLastDay = today;
         }
-        p.AttendanceLastTime = Now;
-        monthReply.attendanceInfo = AttendanceInfo(p);
+        p.AttendanceLastTime = now;
+        monthReply.attendanceInfo = AttendanceInfo(p, now);
         monthReply.coinInfo = Coins(p);
         store.Save();
         return ok(monthReply);

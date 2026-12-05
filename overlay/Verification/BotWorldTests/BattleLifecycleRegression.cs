@@ -4,6 +4,21 @@ using System.Text.Json;
 
 internal static class BattleLifecycleRegression
 {
+    private static void PrepareResourceDeck(LocalRuntime runtime, LocalPlayer player, BscTable.ResourceStageLink row)
+    {
+        var cards = player.CardIds.Select((id, index) => (Card: runtime.Catalog.RequireCard(id), Seq: (ulong)index + 1))
+            .Where(x => row.EnterType == BscTable.CARD_FACTION.FACTION_ALL || x.Card.Faction == row.EnterType)
+            .Take(5).Select(x => x.Seq).ToList();
+        if (cards.Count == 0)
+        {
+            var card = runtime.Catalog.UsableHeroes.First(x => x.Faction == row.EnterType && x.Rank == 8);
+            player.CardIds.Add((uint)card.Id);
+            ulong sequence = (ulong)player.CardIds.Count;
+            player.CardStates[sequence] = new() { Level=60, Exp=ProgressionRules.CardFloor(runtime.Catalog,60) };
+            cards.Add(sequence);
+        }
+        player.Decks[(uint)row.UseDeck] = cards;
+    }
     internal static void Prepare(LocalRuntime runtime)
     {
         FactionRegression.Prepare(runtime);var p=runtime.Store.All().Single();
@@ -22,6 +37,8 @@ internal static class BattleLifecycleRegression
         p.Deck=bot.Deck;p.Decks[21]=p.Deck.ToList();p.Decks[22]=p.Deck.ToList();p.Decks[1]=p.Deck.ToList();
         var flags=BindingFlags.NonPublic|BindingFlags.Instance;var attendance=(AttendanceRules)typeof(ProtocolRouter).GetProperty("Attendance",flags)!.GetValue(runtime.Router)!;
         foreach(var operation in attendance.Operations.Where(x=>x.Type.Contains("RESOURCE_STAGE_ALL_OPEN")))operation.End="2000-01-01 00:00:00";
+        foreach (var row in new BoardResourceCatalog(root).Resources.Where(row => row.DungeonType == BscTable.RESOURCE_DUNGEON_TYPE.DUNGEON_SOKSUNG))
+            PrepareResourceDeck(runtime, p, row);
         runtime.Store.Save();
         await using var app=await DebugToolsTest.Host(runtime);
         File.WriteAllText(Path.Combine(folder,"endpoints.json"),JsonSerializer.Serialize(new{directoryPort=runtime.DirectoryPort,gamePort=runtime.GamePort}));
@@ -53,10 +70,17 @@ internal static class BattleLifecycleRegression
                 await Bad(GameServerCommand.GS_BIG_BOSS_BATTLE_START_REQUEST,new GsBigBossBattleStartRequest{bossID=boss},ServerErrorCode.ERROR_BIG_BOSS_BATTLE_COOLTIME,"Immediate reentry reports cooldown specifically: "+boss);
                 var normal=await peer.Request<GsNormalBattleStartOk>(GameServerCommand.GS_NORMAL_BATTLE_START_REQUEST,new GsNormalBattleStartRequest{stageid=13,deckid=1});
                 Check(normal.timeStamp>first.timeStamp,"Main battle starts immediately after boss retreat with a fresh monotonic token: "+boss);
-                await peer.Request<GsNormalBattleEndConfirmOk>(GameServerCommand.GS_NORMAL_BATTLE_END_CONFIRM_REQUEST,new GsNormalBattleEndConfirmRequest{stageId=13,timeStamp=normal.timeStamp,endType=NormalBattleEndType.NORMAL_BATTLE_FAIL,battleEndSyncData=new()});
+                var mainRetreat = new LocalRankCombatRequest { operation=10, mode=1, stamp=normal.timeStamp, retreatStage=13 };
+                await peer.Request<LocalRankCombatReply>(GameServerCommand.GS_GET_RANK_BATTLE_RECORD_REQUEST, mainRetreat);
+                Check(p.ActiveStage == null && p.ActiveBattleStamp == 0, "Adventure retreat acknowledges cleared state");
+                await peer.ReconnectGame(runtime);
+                peer.SetSessionPadding(8,9,10);
+                await peer.Request<LocalRankCombatReply>(GameServerCommand.GS_GET_RANK_BATTLE_RECORD_REQUEST, mainRetreat);
+                peer.SetSessionPadding();
                 p.Raids.Latest[4]=0; // Isolated clock-expiry fixture only.
                 var second=await peer.Request<GsBigBossBattleStartOk>(GameServerCommand.GS_BIG_BOSS_BATTLE_START_REQUEST,new GsBigBossBattleStartRequest{bossID=boss});
                 Check(second.timeStamp>normal.timeStamp,"Extreme boss reenters after its legitimate cooldown: "+boss);
+                await Bad(GameServerCommand.GS_GET_RANK_BATTLE_RECORD_REQUEST, mainRetreat, ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS, "Delayed adventure retreat cannot clear or replace a boss encounter");
                 await Bad(GameServerCommand.GS_GET_RANK_BATTLE_RECORD_REQUEST,new LocalRankCombatRequest{operation=10,mode=33,stamp=first.timeStamp},ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS,"Late retreat cannot erase a newer battle: "+boss);
                 Check(p.ActiveBattleStamp==second.timeStamp,"Newer token remains active after rejected old retreat: "+boss);
                 uint gold=p.Gold;
@@ -67,6 +91,19 @@ internal static class BattleLifecycleRegression
             }
             p.Raids.Used[4]=0;p.Raids.Latest[4]=0;p.Raids.BossHp[2635101]=0;
             await Bad(GameServerCommand.GS_BIG_BOSS_BATTLE_START_REQUEST,new GsBigBossBattleStartRequest{bossID=2635101},ServerErrorCode.ERROR_BOSS_IS_ALREADY_CLEARED,"Defeated boss has a distinct cleared error, not INVALID_ID");
+            var stageBattle = await peer.Request<GsNormalBattleStartOk>(GameServerCommand.GS_NORMAL_BATTLE_START_REQUEST,
+                new GsNormalBattleStartRequest { stageid=13, deckid=1 });
+            var stageEnd = new GsNormalBattleEndConfirmRequest { stageId=13, timeStamp=stageBattle.timeStamp,
+                endType=NormalBattleEndType.NORMAL_BATTLE_SUCCESS, battleEndSyncData=new() };
+            var firstSettlement = await peer.Request<GsNormalBattleEndConfirmOk>(GameServerCommand.GS_NORMAL_BATTLE_END_CONFIRM_REQUEST, stageEnd);
+            uint goldAfterVictory=p.Gold, expAfterVictory=p.Exp;
+            await peer.ReconnectGame(runtime);
+            peer.SetSessionPadding(19,89,12,2);
+            var repeatedSettlement = await peer.Request<GsNormalBattleEndConfirmOk>(GameServerCommand.GS_NORMAL_BATTLE_END_CONFIRM_REQUEST, stageEnd);
+            Check(p.Gold == goldAfterVictory && p.Exp == expAfterVictory && p.ActiveStage == null &&
+                WireCodec.Serialize(firstSettlement).SequenceEqual(WireCodec.Serialize(repeatedSettlement)),
+                "New socket, sequence and session padding return the original adventure settlement once");
+            peer.SetSessionPadding();
             // The reserve becomes frontline during native setup, so it may be
             // absent from the final sideDeckCardSeq list entirely.
             p.Decks[22]=[1,0,0,0,0];
@@ -95,6 +132,20 @@ internal static class BattleLifecycleRegression
             }
             var closed=board.Resources.First(x=>!ProtocolRouter.ResourceSchedule(x,ProtocolRouter.Now));
             await Bad(GameServerCommand.GS_RESOURCE_STAGE_BATTLE_START_REQUEST,new GsResourceStageBattleStartRequest{stageid=(uint)closed.Id,deckid=(uint)closed.UseDeck},ServerErrorCode.ERROR_RESOURCE_DUNGEON_NOT_OPEN,"Off-schedule stage is blocked by server with an explicit not-open reason");
+            var open = board.Resources.First(x => runtime.Router.ResourceOpen(x, ProtocolRouter.Now));
+            PrepareResourceDeck(runtime, p, open);
+            var resourceStart = new GsResourceStageBattleStartRequest { stageid = (uint)open.Id, deckid = (uint)open.UseDeck };
+            for (int i=0; i<2; i++)
+            {
+                var resource = await peer.Request<GsResourceStageBattleStartOk>(GameServerCommand.GS_RESOURCE_STAGE_BATTLE_START_REQUEST, resourceStart);
+                var resourceRetreat = new LocalRankCombatRequest { operation=10, mode=6, stamp=resource.timeStamp, retreatStage=(uint)open.Id };
+                var afterAdmission = (p.Resources.Used[(uint)open.Id], p.Stamina, p.Gold, p.Resources.Cleared.Count);
+                await peer.Request<LocalRankCombatReply>(GameServerCommand.GS_GET_RANK_BATTLE_RECORD_REQUEST, resourceRetreat);
+                await peer.Request<LocalRankCombatReply>(GameServerCommand.GS_GET_RANK_BATTLE_RECORD_REQUEST, resourceRetreat, retry:true);
+                Check(p.ActiveStage == null && p.Resources.ActiveStamp == 0 && p.Resources.Cards.Count == 0 &&
+                    afterAdmission == (p.Resources.Used[(uint)open.Id], p.Stamina, p.Gold, p.Resources.Cleared.Count),
+                    "Resource retreat clears state once, preserving costs and clear progress, and allows immediate reentry");
+            }
             var monday=new BscTable.ResourceStageLink{Mon=true,StartTime="00:00:00",EndTime="23:59:59"};
             ulong monday0030=(ulong)new DateTimeOffset(2026,11,2,0,30,0,TimeSpan.FromHours(8)).ToUnixTimeSeconds();
             Check(LocalResourceSchedule.IsOpen(monday,monday0030),"Monday before 04:00 uses Monday, independent of quota reset time");

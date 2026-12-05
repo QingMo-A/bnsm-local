@@ -32,14 +32,7 @@ internal sealed partial class ProtocolRouter
 
     private static bool FitsEquipment(BscTable.ItemData item, BscTable.CardData card, uint level)
     {
-        // Same priority as EquipmentItem.VerifyAttach in this APK.
-        if (item.Level > level || (item.Class != BscTable.CARD_CLASS.CLASS_ALL && item.Class != card.Class)) return false;
-        if (item.CardId != 0) return card.EvolveFirstAncestor == item.CardId;
-        if (item.CardCharacterType != BscTable.CARD_CHARACTER_TYPE.CARD_CHARACTER_TYPE_NONE) return card.CardCharacterType == item.CardCharacterType;
-        if (item.CardFaction is not (BscTable.CARD_FACTION.FACTION_ALL or BscTable.CARD_FACTION.FACTION_NONE))
-            return card.Faction is BscTable.CARD_FACTION.FACTION_ALL or BscTable.CARD_FACTION.FACTION_NONE || card.Faction == item.CardFaction;
-        return item.CardGroupType is BscTable.CARD_GROUP.GROUP_ALL or BscTable.CARD_GROUP.GROUP_NONE ||
-            card.Group is BscTable.CARD_GROUP.GROUP_ALL or BscTable.CARD_GROUP.GROUP_NONE || card.Group == item.CardGroupType;
+        return LocalEquipmentForge.CheckWearer(item, card, level) == LocalEquipmentForge.WearerCheck.Allowed;
     }
     private uint UnwearCost(BscTable.ItemData item)
     {

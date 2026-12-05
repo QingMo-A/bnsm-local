@@ -16,6 +16,28 @@ internal static class LocalBattleAttempts
     internal static bool Matches(LocalPlayer player, uint stage, ulong stamp) =>
         stamp != 0 && player.ActiveStage == stage && player.ActiveBattleStamp == stamp;
 
+    // A socket retry can have another sequence and random session padding,
+    // while its battle identity and settlement inputs remain the same.
+    internal static string SettlementFingerprint(object request, SessionKeyInfo session)
+    {
+        uint sequence = session.sequenceNo;
+        string key = session.loginSessionKey;
+        var padding = session.encryptDataList.ToArray();
+        session.sequenceNo = 0;
+        session.loginSessionKey = "";
+        session.encryptDataList.Clear();
+        try
+        {
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(WireCodec.Serialize(request)));
+        }
+        finally
+        {
+            session.sequenceNo = sequence;
+            session.loginSessionKey = key;
+            session.encryptDataList.AddRange(padding);
+        }
+    }
+
     internal static void ClearMatching(LocalPlayer player, uint stage, ulong stamp)
     {
         if (Matches(player, stage, stamp)) Clear(player);

@@ -6,6 +6,8 @@ internal enum ServiceKind { Directory, Login, Game }
 internal sealed class ConnectionState
 {
     public LocalPlayer? Player;
+    public bool ContentVerified;
+    public string? LoginCredential;
     public uint Sequence;
     public ulong LastBotNotice;
     public Dictionary<uint,string> MissionVersions = [];
@@ -19,26 +21,35 @@ internal sealed partial class ProtocolRouter
     private readonly int loginPort, gamePort;
     private readonly string advertisedAddress;
     private readonly uint advertisedIPv4;
+    private readonly bool requireContentHandshake;
+    private readonly LocalContentHandshake.Request requiredContent;
     private readonly Dictionary<ServiceKind, Dictionary<ushort, string>> commands;
     private readonly Dictionary<string, Type> types;
-    private readonly ConcurrentDictionary<string, uint> sessions = new();
+    private readonly Dictionary<string, PlayerSession> sessions = [];
+    internal bool RequiresExternalCredential { get; }
     private readonly ConcurrentDictionary<string, int> observed = new();
     private readonly string[] notices;
     private readonly AmbientWorldChat worldChat;
     internal readonly LocalBotWorld Bots;
+    internal bool Dedicated { get; }
     private readonly string RootDirectory;
     public static ulong Now => (ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
     // PlayerInfoEx converts this protocol field with DateTime.AddMinutes.
     private const uint ServerTimeZoneMinutes = 8 * 60;
-    public ProtocolRouter(string root, PlayerStore store, GameCatalog catalog, int loginPort, int gamePort, System.Net.IPAddress? advertisedAddress=null)
+    public ProtocolRouter(string root, PlayerStore store, GameCatalog catalog, int loginPort, int gamePort,
+        System.Net.IPAddress? advertisedAddress=null, bool requireContentHandshake=false, bool dedicated=false, bool secureTransport=false)
     {
         advertisedAddress ??= System.Net.IPAddress.Loopback;
         this.advertisedAddress=advertisedAddress.ToString();
         advertisedIPv4=System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(advertisedAddress.GetAddressBytes());
+        this.requireContentHandshake = requireContentHandshake;
+        Dedicated = dedicated;
+        RequiresExternalCredential = secureTransport;
+        requiredContent = LocalContentPackages.VersionReport();
         this.store = store; this.catalog = catalog; this.loginPort = loginPort; this.gamePort = gamePort;
         RootDirectory = root;
         notices = System.Text.Json.JsonSerializer.Deserialize<string[]>(File.ReadAllText(Path.Combine(root, "LocalServer/data/notices.json")))!;
-        Bots=new(root,store.DirectoryPath,catalog,store.All());
+        Bots=new(root,store.DirectoryPath,catalog,store.All(), manualPopulationOnly: Dedicated);
         worldChat=new(root,store.DirectoryPath,catalog,actors:Bots.Actors);
         Dictionary<ushort, string> EnumMap<T>() where T : struct, Enum => Enum.GetValues<T>().ToDictionary(x => Convert.ToUInt16(x), x => x.ToString());
         commands = new() { [ServiceKind.Directory] = EnumMap<DirServerCommand>(),
@@ -84,14 +95,18 @@ internal sealed partial class ProtocolRouter
         types[Normalize("GS_GET_INVITE_FRIEND_LIST_REQUEST")]=typeof(GsGetInviteFriendListRequest);
         types[Normalize("GS_LBS_FRIEND_REQUEST")]=typeof(GsLBSFriendListRequest);
         types[Normalize("GS_GET_DEBUG_PROMOTION_DATA_REQUEST")]=typeof(GsGetDebugPromotionInfoRequest);
+        types[Normalize("GS_PROMOTION_CASH_CHARGE_GACHA_REQUEST")]=typeof(LocalWaterNoteDrawRequest);
         types[Normalize("GS_CARD_RESET_REQUEST")]=typeof(LocalCardResetRequest);
         types[Normalize("GS_EXTRACT_EQUIPMENT_ITEM_REQUEST")]=typeof(LocalEquipmentRequest);
         types[Normalize("GS_GET_RANK_BATTLE_RECORD_REQUEST")]=typeof(LocalRankCombatRequest);
+        types[Normalize("GS_WORLD_WAR_READY_REQUEST")]=typeof(LocalWorldWarReadyRequest);
+        types[Normalize("GS_UPLOAD_REPLAY_DATA_REQUEST")]=typeof(LocalCompetitiveReplayChunk);
         types[Normalize("GS_CHAIN_BATTLE_END_CONFIRM_REQUEST")]=typeof(LocalChainBattleEndRequest);
         types[Normalize("GS_BUY_CHAIN_BATTLE_BUFF_REQUEST")]=typeof(LocalChainBattleBuffRequest);
         types[Normalize("GS_WANDER_BATTLE_START_REQUEST")]=typeof(LocalWanderStartRequest);
         types[Normalize("GS_FRIEND_RAID_HELP_SEND_FRIENDS_LIST_REQUEST")]=typeof(LocalCastleRaidHelpListRequest);
         types[Normalize("GS_FRIEND_RAID_HELP_REQUEST")]=typeof(LocalCastleRaidHelpRequest);
+        types[Normalize("LS_VERSION_CHECK_REQUEST")]=typeof(LocalContentHandshake.Request);
     }
     private static string Normalize(string text) => text.Replace("_", "").ToUpperInvariant();
     private Type? MessageType(string command) => types.GetValueOrDefault(Normalize(command));
@@ -122,8 +137,19 @@ internal sealed partial class ProtocolRouter
         observed.AddOrUpdate(kind + "/" + name, 1, (_, count) => count + 1);
         if (!name.EndsWith("_REQUEST")) throw new InvalidDataException($"Expected request, received {name}");
         var requestType = MessageType(name);
-        object? request = WireCodec.Deserialize(requestType, payload);
+        object? request;
+        try { request = WireCodec.Deserialize(requestType, payload); }
+        catch (Exception error) when (kind == ServiceKind.Login && name == "LS_VERSION_CHECK_REQUEST" &&
+            error is ProtoBuf.ProtoException or IOException or OverflowException)
+        {
+            connection.ContentVerified = false;
+            connection.Player = null;
+            connection.LoginCredential = null;
+            return ContentFailure(command, name, "客户端模组清单无法读取，请更新客户端后重试。");
+        }
+        uint? cashBefore=null;
         Reply Ok(object? result = null) {
+            if(kind==ServiceKind.Game&&connection.Player is {} spender&&cashBefore.HasValue)ObserveWaterNoteSpend(spender,cashBefore.Value);
             if(kind==ServiceKind.Game&&connection.Player is {} current){ObserveBsBallSuccess(current,request,result);ObserveMissionSuccess(current,request,result);}
             return Response(kind,command,name,result);
         }
@@ -154,14 +180,40 @@ internal sealed partial class ProtocolRouter
             {
                 switch (name)
                 {
-                    case "LS_VERSION_CHECK_REQUEST": return Ok();
+                    case "LS_VERSION_CHECK_REQUEST":
+                        var report = request as LocalContentHandshake.Request;
+                        if (!requireContentHandshake && (report == null || report.ModProtocol == 0)) return Ok();
+                        connection.ContentVerified = false;
+                        connection.Player = null;
+                        connection.LoginCredential = null;
+                        string? mismatch = LocalContentHandshake.Mismatch(report, requiredContent);
+                        if (mismatch != null) return ContentFailure(command, name, mismatch);
+                        connection.ContentVerified = true;
+                        return Ok(new LocalContentHandshake.Accepted
+                        {
+                            currentVersion = requiredContent.checkVersion,
+                            ModProtocol = LocalContentHandshake.Protocol,
+                            SelectionHash = LocalContentHandshake.SelectionHash(requiredContent)
+                        });
                     case "LS_CHECK_VALID_ACCOUNT_REQUEST":
                     case "LS_CREATE_ACCOUNT_REQUEST":
                     case "LS_LOGIN_REQUEST":
+                        if (requireContentHandshake && !connection.ContentVerified)
+                            return ContentFailure(command, name, LocalContentHandshake.Missing);
                         var account = Field(request, "userID") as string;
                         if (string.IsNullOrWhiteSpace(account)) account = Field(request, "openId") as string;
                         if (string.IsNullOrWhiteSpace(account)) return Fail("local account is empty");
-                        connection.Player = store.GetOrCreate(account);
+                        connection.Player = null;
+                        connection.LoginCredential = null;
+                        if (RequiresExternalCredential)
+                        {
+                            string? credential = Field(request, "userPW") as string;
+                            if (name != "LS_LOGIN_REQUEST" || AuthorizeExternalAccount(account, credential) is not { } authorized)
+                                return Fail("需要有效的外服连接凭据，请联系服主。", ServerErrorCode.ERROR_INVALID_ACCOUNT);
+                            connection.Player = authorized;
+                            connection.LoginCredential = authorized.ExternalCredentialHash;
+                        }
+                        else connection.Player = store.GetOrCreate(account);
                         return name == "LS_LOGIN_REQUEST" ? Ok(new LsLoginOk { lastPlayServerStatus = ServerStatus() }) : Ok();
                     case "LS_GET_SERVER_LIST_REQUEST":
                         var list = new LsGetServerListOk(); list.list.Add(ServerStatus()); return Ok(list);
@@ -170,17 +222,18 @@ internal sealed partial class ProtocolRouter
                     case "LS_GET_ACTIVE_GAME_SERVER_IP_REQUEST": return Ok(new LsGetActiveGameServerIpOk
                     { gameServerAddress = advertisedAddress, gameServerIP = advertisedIPv4, gameServerPort = (uint)gamePort, gameServerVirtualPort = (uint)gamePort });
                     case "LS_CREATE_NICK_NAME_REQUEST":
-                        if (connection.Player == null) return Fail("login is required");
+                        if (connection.Player == null || !CurrentCredential(connection)) return Fail("login is required", ServerErrorCode.ERROR_INVALID_ACCOUNT);
                         var nick = Field(request, "nickName") as string;
                         if (string.IsNullOrWhiteSpace(nick) || nick.Length > 24) return Fail("invalid local nickname");
                         connection.Player.Nickname = nick; store.Save(); return Ok();
                     case "LS_GAME_START_REQUEST":
-                        if (connection.Player == null) return Fail("login is required");
+                        if (requireContentHandshake && !connection.ContentVerified)
+                            return ContentFailure(command, name, LocalContentHandshake.Missing);
+                        if (connection.Player == null || !CurrentCredential(connection)) return Fail("login is required", ServerErrorCode.ERROR_INVALID_ACCOUNT);
                         // Re-entering after closing/crashing the client abandons
                         // the unfinished battle; no rewards or extra stamina debit.
                         AbandonBattlesOnLogin(connection.Player);
-                        var key = RandomNumberGenerator.GetHexString(32);
-                        sessions[key] = connection.Player.Uid;
+                        var key = IssueSession(connection.Player.Uid);
                         return Ok(new LsGameStartOk { uid = connection.Player.Uid, haveNick = 1,
                             loginSessionKey = key, nickName = connection.Player.Nickname,
                             gameServerAddress = advertisedAddress, gameServerIP = advertisedIPv4,
@@ -190,9 +243,9 @@ internal sealed partial class ProtocolRouter
             }
             // Original packets use both spellings, including monster summon.
             var session = (Field(request, "keyInfo")??Field(request, "KeyInfo")) as SessionKeyInfo;
-            if (session == null || !sessions.TryGetValue(session.loginSessionKey ?? "", out uint uid) || uid != session.uid)
+            if (session == null || !ValidateSession(session.loginSessionKey, session.uid))
                 return Fail("invalid local session",ServerErrorCode.ERROR_INVALID_SESSION_KEY);
-            var player = store.Find(uid);
+            var player = store.Find(session.uid);
             if (player == null) return Fail("local profile not found");
             connection.Player = player;player.LastActivity=Now;
             RefreshTime(player);
@@ -200,10 +253,20 @@ internal sealed partial class ProtocolRouter
             RefreshTower(player);
             RefreshRaids(player);RefreshWander(player);
             RefreshGuilds();RefreshMissions(player);RefreshBoardResources(player);RefreshActivities(player);
+            cashBefore=player.CashPoint;
             if(request is LocalRankCombatRequest retreat&&retreat.operation==10)
-                return FeatureReceipt(player,player.RaidReceipts,name,session,payload,()=>RetreatBattle(player,retreat,value=>Ok(value),(reason,code)=>Fail(reason,code)),(reason,code)=>Fail(reason,code));
-            if (request is LocalRankCombatRequest { operation: LocalStoryChapter.ProgressOperation })
-                return Ok(StoryProgress(player));
+                return FeatureReceipt(player,player.RaidReceipts,name,session,payload,()=>RetreatBattle(player,retreat,value=>Ok(value),(reason,code)=>Fail(reason,code)),(reason,code)=>Fail(reason,code),
+                    battleReceipt: retreat.retreatStage != 0 && retreat.stamp != 0 ? retreat : null);
+            if (request is LocalRankCombatRequest { operation: LocalStoryChapter.ProgressOperation } story)
+                return story.storyIntroStage == 0 || AcknowledgeStoryIntro(player, story.storyIntroStage)
+                    ? Ok(StoryProgress(player))
+                    : Fail("剧情关卡尚未解锁", ServerErrorCode.ERROR_NOT_CLEARED_REQUIRE_STAGE);
+            if (request is LocalRankCombatRequest { operation: LocalStoryChapter.RetreatOperation } storyRetreat)
+                return RetreatStory(player, storyRetreat, value => Ok(value), (reason, code) => Fail(reason, code));
+            if (request is LocalRankCombatRequest { operation: LocalStoryChapter.BountyOperation } bounty)
+                return HandleBounty(player, bounty, session, payload, value => Ok(value), (reason, code) => Fail(reason, code));
+            if (request is LocalRankCombatRequest { operation: LocalFestivalInfo.Operation } festival)
+                return HandleFestival(player, festival, session, payload, value => Ok(value), (reason, code) => Fail(reason, code));
             var chainReply=HandleChainBattle(name,request,player,session,payload,value=>Ok(value),(reason,code)=>Fail(reason,code));
             if(chainReply!=null)return chainReply;
             var competitiveReply=HandleCompetitive(name,request,player,session,payload,value=>Ok(value),(reason,code)=>Fail(reason,code));
@@ -380,12 +443,24 @@ internal sealed partial class ProtocolRouter
                     var notice = new GsGetSystemNoticeOk(); notice.noticeList.AddRange(notices); return Ok(notice);
                 case "GS_UPDATE_TUTORIAL_STATUS_REQUEST":
                     player.TutorialStatus = ((GsUpdateTutorialStatusRequest)request!).tutorialStatus; store.Save(); return Ok();
-                case "GS_CHECK_GAME_ENTRY_REQUEST": return Ok(new GsCheckGameEntryOk
-                { serverTime = Now, serverTimeZone = ServerTimeZoneMinutes, pollingDataRequest = true,userPollingData=BotPolling(connection),userCheckGameEntryData=MailEntry(player) });
+                case "GS_CHECK_GAME_ENTRY_REQUEST": return Ok(new AccountRevisionReply
+                {
+                    ServerTime = Now, ServerTimeZone = ServerTimeZoneMinutes, PollingDataRequested = true,
+                    PollingData = BotPolling(connection), EntryData = MailEntry(player),
+                    AccountRevision = player.AccountRevision, InventoryRevision = player.InventoryRevision
+                });
                 default: return Fail("gameplay operation not implemented: " + name);
             }
         }
     }
+
+    private Reply ContentFailure(ushort command, string requestName, string message) =>
+        Response(ServiceKind.Login, command, requestName, new FailPacket
+        {
+            errorCode = (uint)ServerErrorCode.ERROR_INVALID_VERSION,
+            extraErrorCode = LocalContentHandshake.Protocol,
+            message = message
+        }, true);
     public object Status() => new { observedRequests = observed.OrderBy(x => x.Key),
         originalCardCount = catalog.Cards.Count, normalStageCount = catalog.Stages.Count,
         localFeatures = new[] { "announcements", "tutorial selection", "simulated recharge", "single/ten card draws", "persistent local progress", "normal adventure progression", "persistent card progression", "original stamina recovery", "multipart inventory", "collectible card identity", "ambient world chat", "contextual local world chat", "bounded request persistence", "equipment debug growth and challenge refill", "persistent skill upgrades", "card enchant and evolution", "four-star gacha pool", "mixed gacha rewards", "native local recharge", "monthly and short-term attendance", "operation event switches", "diamond gold exchange", "vip privilege packages", "full item shop", "material and VIP gacha", "gacha previews and tickets", "persistent equipment and gems", "versioned save profiles", "fragment summons and chapter rewards", "hidden adventure stages", "equipment refinement awakening and gem crafting", "box opening stage loot and sweeps", "persistent user settings", "separate native shops and bulk purchases", "persistent helper gifts", "persistent debug progression and original item sales", "persistent original card training", "persistent infinite challenge", "persistent inn dice game", "persistent profile frames rename and experience shop", "persistent equipment extraction and engraving", "recursive upgrade material composition", "persistent original challenge tower", "restored Pizidao collectible resources", "persistent original transcendence", "persistent native polish systems", "persistent debug growth rules", "atomic batch equipment extraction", "persistent native raid battles", "persistent original wander journey", "persistent local guild management", "persistent local friends", "persistent local ranking boards", "native mission title rewards", "persistent faction bot battles", "overflow-safe mission stamina rewards", "native friend bot duels" },

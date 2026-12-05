@@ -13,6 +13,7 @@ internal sealed class LocalRuntime : IAsyncDisposable
     private Task? lifeLoop;
     private readonly ConcurrentDictionary<int, Task> clients = new();
     private readonly WireCodec codec;
+    private readonly Func<Stream, CancellationToken, Task<Stream>>? authenticateTransport;
     public readonly GameCatalog Catalog;
     public readonly PlayerStore Store;
     public readonly ProtocolRouter Router;
@@ -20,6 +21,8 @@ internal sealed class LocalRuntime : IAsyncDisposable
     public int LoginPort { get; }
     public int GamePort { get; }
     private int clientNumber;
+    private const int SecureConnectionLimit = 256;
+    private int secureConnections;
     private int activeGameConnections;
     private long lastGameRequestTicks;
     public int ActiveGameConnections=>Volatile.Read(ref activeGameConnections);
@@ -29,6 +32,7 @@ internal sealed class LocalRuntime : IAsyncDisposable
     {
         endpoints ??= new() { DirectoryPort=directoryPort, LoginPort=loginPort, GamePort=gamePort };
         endpoints.Validate();
+        authenticateTransport = endpoints.AuthenticateTransport;
         codec = new(JsonSerializer.Deserialize<int[]>(File.ReadAllText(Path.Combine(root, "LocalServer/data/packet-keys.json")))!);
         Catalog = new(root,repairPlaceholderCards,enableOriginalCardPrototype); Store = new(saveDirectory, Catalog);
         if (Store.BackfillMissingStageStars() > 0)
@@ -40,7 +44,9 @@ internal sealed class LocalRuntime : IAsyncDisposable
             listeners.Add(listener); return ((IPEndPoint)listener.LocalEndpoint).Port;
         }
         DirectoryPort = Bind(endpoints.DirectoryPort); LoginPort = Bind(endpoints.LoginPort); GamePort = Bind(endpoints.GamePort);
-        Router = new(root, Store, Catalog, LoginPort, GamePort, endpoints.AdvertisedAddress);
+        Router = new(root, Store, Catalog, endpoints.AdvertisedLoginPort ?? LoginPort,
+            endpoints.AdvertisedGamePort ?? GamePort, endpoints.AdvertisedAddress,
+            endpoints.EnforceContentHandshake, endpoints.Dedicated, authenticateTransport != null);
         for (int i = 0; i < listeners.Count; i++) acceptLoops.Add(Accept(listeners[i], (ServiceKind)i));
         lifeLoop = Task.Run(BotLifeLoop);
         System.Console.WriteLine($"Server endpoints ({endpoints.ListenAddress}): directory={DirectoryPort}, login={LoginPort}, game={GamePort}");
@@ -72,10 +78,20 @@ internal sealed class LocalRuntime : IAsyncDisposable
                 TcpClient client;
                 try {client=await listener.AcceptTcpClientAsync(stop.Token);}
                 catch(SocketException error) when(!stop.IsCancellationRequested) {System.Console.WriteLine($"[{kind}] listener retry: {error.SocketErrorCode}");await Task.Delay(250,stop.Token);continue;}
+                if (authenticateTransport != null && Interlocked.Increment(ref secureConnections) > SecureConnectionLimit)
+                {
+                    Interlocked.Decrement(ref secureConnections);
+                    client.Dispose();
+                    continue;
+                }
                 int id = Interlocked.Increment(ref clientNumber);
                 var task = Task.Run(() => HandleClient(client, kind, id));
                 clients[id] = task;
-                _ = task.ContinueWith(_ => clients.TryRemove(id, out var removed), TaskScheduler.Default);
+                _ = task.ContinueWith(_ =>
+                {
+                    if (authenticateTransport != null) Interlocked.Decrement(ref secureConnections);
+                    clients.TryRemove(id, out var removed);
+                }, TaskScheduler.Default);
             }
         }
         catch (OperationCanceledException) { }
@@ -91,7 +107,9 @@ internal sealed class LocalRuntime : IAsyncDisposable
             if(kind==ServiceKind.Game){Interlocked.Increment(ref activeGameConnections);System.Console.WriteLine($"[Game #{id}] connected");}
             try
             {
-                using var stream = client.GetStream();
+                using var raw = client.GetStream();
+                using var secured = authenticateTransport == null ? null : await authenticateTransport(raw, stop.Token);
+                Stream stream = secured ?? raw;
                 while (!stop.IsCancellationRequested)
                 {
                     var frame = await WireCodec.ReadFrame(stream, stop.Token);
@@ -128,7 +146,9 @@ internal sealed class LocalRuntime : IAsyncDisposable
         byte[] payload = WireCodec.Serialize(part);
         if (payload.Length + WireCodec.HeaderSize <= WireCodec.MaxPacketSize) { yield return payload; yield break; }
         IEnumerable<object> smaller;
-        if (part is GsGetUserCardListOk cards && cards.userCardInfoList.Count > 1)
+        if (part is LocalWorldWarReadyPart world && world.enemyInfo != null && world.myCardStatusList.Count > 0)
+            smaller = WorldWarReadyParts(world);
+        else if (part is GsGetUserCardListOk cards && cards.userCardInfoList.Count > 1)
             smaller=cards.userCardInfoList.Chunk((cards.userCardInfoList.Count+1)/2).Select(batch=> { var p=new GsGetUserCardListOk {totalDataCount=cards.totalDataCount,dataCount=(uint)batch.Length};p.userCardInfoList.AddRange(batch);return (object)p; });
         else if (part is GsGetUserItemListOk items && items.UserItemList.Count > 1)
             smaller=items.UserItemList.Chunk((items.UserItemList.Count+1)/2).Select(batch=> { var p=new GsGetUserItemListOk {totalDataCount=items.totalDataCount,dataCount=(uint)batch.Length};p.UserItemList.AddRange(batch);return (object)p; });
@@ -138,6 +158,16 @@ internal sealed class LocalRuntime : IAsyncDisposable
             smaller=events.promotionDataList.Chunk((events.promotionDataList.Count+1)/2).Select(batch=>{var p=new GsGetDebugPromotionInfoOk{totalCount=events.totalCount,currentCount=(uint)batch.Length};p.promotionDataList.AddRange(batch);return (object)p;});
         else throw new InvalidDataException("Reply exceeds client frame capacity: " + part?.GetType().Name);
         foreach (var child in smaller) foreach (var bytes in FitReply(child)) yield return bytes;
+    }
+    private static IEnumerable<object> WorldWarReadyParts(LocalWorldWarReadyPart world)
+    {
+        yield return new LocalWorldWarReadyPart { enemyInfo = world.enemyInfo, userInfo = world.userInfo, totalStatusCount = world.totalStatusCount };
+        foreach (var batch in world.myCardStatusList.Chunk(128))
+        {
+            var part = new LocalWorldWarReadyPart { totalStatusCount = world.totalStatusCount };
+            part.myCardStatusList.AddRange(batch);
+            yield return part;
+        }
     }
     private static IEnumerable<GsGetRewardInfoOk> MailReplyParts(GsGetRewardInfoOk mail,int size)
     {
@@ -196,6 +226,11 @@ internal sealed class LocalRuntime : IAsyncDisposable
         stop.Cancel(); foreach (var listener in listeners) listener.Stop();
         await Task.WhenAll(acceptLoops); await Task.WhenAll(clients.Values);
         if (lifeLoop != null) await lifeLoop;
-        Store.Save(); stop.Dispose();
+        try
+        {
+            Store.Save();
+            if (Router.Dedicated) Store.Checkpoint();
+        }
+        finally { stop.Dispose(); }
     }
 }

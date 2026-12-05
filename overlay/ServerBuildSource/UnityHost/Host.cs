@@ -31,7 +31,7 @@ public static class Host
         lastCheckpointUtc,lastCheckpointMilliseconds,lastSupportExport,
         lastGameRequestUtc = server?.LastGameRequestUtc, lastStopReason = Ready ? "" : state };
 
-    public static async Task Start(byte[] archive, string workspaceRoot, string evidencePath)
+    public static async Task Start(byte[] archive, string workspaceRoot, string evidencePath, string? contentSelection = null)
     {
         await gate.WaitAsync();
         try
@@ -45,6 +45,8 @@ public static class Host
             workspace = new ManagedSaveWorkspace(Path.Combine(root, "Saves"));
             session = workspace.Open(recoverAndroidBotNumbers:true);
             state = "启动内置服务端";
+            LocalDataMods.UseRoot(root);
+            LocalContentPackages.UseRuntimeSelection(contentSelection);
             server = new EmbeddedServer(content, session.Directory, new ServerEndpointOptions
                 { DirectoryPort = 10111, LoginPort = 10112, GamePort = 10113 });
             try { http = new EmbeddedHttpHost(server); }

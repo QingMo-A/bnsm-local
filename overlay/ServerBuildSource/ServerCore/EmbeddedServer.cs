@@ -12,7 +12,7 @@ public interface IEmbeddedGameServer : IAsyncDisposable
     void Checkpoint();
 }
 
-/// <summary>Separate binding and advertised address so directory/login redirects can be deployed externally later.</summary>
+/// <summary>Separate local listeners from the endpoints advertised to external clients.</summary>
 public sealed record ServerEndpointOptions
 {
     public IPAddress ListenAddress { get; init; } = IPAddress.Loopback;
@@ -20,6 +20,13 @@ public sealed record ServerEndpointOptions
     public int DirectoryPort { get; init; } = 10101;
     public int LoginPort { get; init; } = 10102;
     public int GamePort { get; init; } = 10103;
+    public int? AdvertisedLoginPort { get; init; }
+    public int? AdvertisedGamePort { get; init; }
+    public bool RequireContentHandshake { get; init; }
+    public bool Dedicated { get; init; }
+    internal Func<Stream, CancellationToken, Task<Stream>>? AuthenticateTransport { get; init; }
+    internal bool EnforceContentHandshake => Dedicated || RequireContentHandshake ||
+        !IPAddress.IsLoopback(ListenAddress) || !IPAddress.IsLoopback(AdvertisedAddress);
 
     internal void Validate()
     {
@@ -28,6 +35,10 @@ public sealed record ServerEndpointOptions
             AdvertisedAddress.Equals(IPAddress.Any)) throw new ArgumentException("Original protocol requires an advertised IPv4 address");
         foreach (int port in new[] { DirectoryPort, LoginPort, GamePort })
             if (port is < 0 or > 65535) throw new ArgumentOutOfRangeException(nameof(port));
+        if (AdvertisedLoginPort is < 1 or > 65535)
+            throw new ArgumentOutOfRangeException(nameof(AdvertisedLoginPort));
+        if (AdvertisedGamePort is < 1 or > 65535)
+            throw new ArgumentOutOfRangeException(nameof(AdvertisedGamePort));
     }
 }
 

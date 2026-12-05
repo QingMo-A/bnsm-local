@@ -19,6 +19,8 @@ public static class LocalHongCard
     public const int FragmentId = 1900041001;
     public const int FirstSkillId = 1900042001;
     public const int FirstEffectId = 1900043001;
+    // 一代宗师 洪玄公: passive 13285 -> trigger 13367 -> three-second AIR effect 10.
+    public const int AirEffectTemplateId = 10;
     public const int DodgeSpiritHealEffectId = FirstEffectId + 19;
     public const int EnchantGroupId = 1900046001;
     public const int EnchantTemplateId = 118;
@@ -306,7 +308,7 @@ public static class LocalHongCard
         SkillEffectData effect;
         switch (slot)
         {
-            case 0: effect = Damage(190, 266, true, FirstDamageGrowth); break;
+            case 0: effect = Damage(LocalContentPackages.HongFirstSkillDamage, 266, true, FirstDamageGrowth); break;
             case 1: effect = Resistance(-30); break;
             case 2: effect = Avoid(500, GuardDuration); break;
             case 3: effect = Damage(200, 268, true); break;
@@ -332,7 +334,12 @@ public static class LocalHongCard
                 Add(effect, SEFFECT_ABILITY_IMMUNE_KNEEL, 10);
                 break;
             case 14: effect = Damage(100, 136, false); break;
-            case 15: effect = Ripple(SEFFECT_USE_TYPE.SEFFECT_USE_DEBUFF_BLOCK, 3, SEFFECT_AIR, 200, visual: SEFFECT_VISUAL.SEFFECT_VISUAL_AIR); break;
+            case 15:
+                // AIR must replace the triggering STUN in the native shared control slot.
+                // A zero-priority effect loses to STUN (priority 9), despite firing successfully.
+                effect = Copy(original(AirEffectTemplateId));
+                effect.EffectValue[effect.EffectType.IndexOf(SEFFECT_AIR)] = 200;
+                break;
             case 16: effect = Avoid(800, 6); break;
             case 17: effect = Damage(100, 138, true); break;
             case 18:
@@ -356,7 +363,7 @@ public static class LocalHongCard
                     // Apply the original weapon-art enchant increments to Hong's own base.
                     var baseline = original(15283);
                     var enhanced = original(63546 + step * 8);
-                    effect = Damage(190 + enhanced.EffectValue[0] - baseline.EffectValue[0],
+                    effect = Damage(LocalContentPackages.HongFirstSkillDamage + enhanced.EffectValue[0] - baseline.EffectValue[0],
                         266 + enhanced.EffectValue[1] - baseline.EffectValue[1], true,
                         FirstDamageGrowth + enhanced.LvUpValue[1] - baseline.LvUpValue[1]);
                 }

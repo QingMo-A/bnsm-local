@@ -41,6 +41,22 @@ internal sealed class LocalGuildBattle
     public uint BestPoints {get;set;}
     public List<byte[]> History {get;set;}=[];
     public List<byte[]> ArenaHistory {get;set;}=[];
+    public ulong? RewardedWeek {get;set;}
+    public List<LocalGuildRankSettlement> RankingRewards {get;set;}=[];
+}
+internal sealed class LocalGuildRankSettlement
+{
+    public ulong Week {get;set;}
+    public ulong Cutoff {get;set;}
+    public uint Rank {get;set;}
+    public uint GuildPoints {get;set;}
+    public bool GuildCredited {get;set;}
+    public List<LocalGuildRankRecipient> Recipients {get;set;}=[];
+}
+internal sealed class LocalGuildRankRecipient
+{
+    public uint Uid {get;set;}
+    public int RewardRow {get;set;}
 }
 internal sealed class LocalGuildMember
 {

@@ -20,13 +20,18 @@ public sealed class LocalStoryChapter
     public const int MaknaeActOneFirstStage = 8621;
     public const int MaknaeActOneBoss = 8625;
     public const int MaknaeFinalStage = 8636;
-    public const int HongPreviewFirstStage = 8641;
-    public const int HongForgePreviewFirstStage = 8661;
+    public const int HongFirstStage = 8641;
+    public const int HongForgeFirstStage = 8661;
     public const int LegacyHongForgeStage = 8604;
-    public static bool MaknaeActOnePreview => Environment.GetEnvironmentVariable("BNSM_MAKNAE_ACT_ONE_PREVIEW") == "1";
-    public static bool HongPreview => Environment.GetEnvironmentVariable("BNSM_HONG_PREVIEW") == "1";
-    public static int MaknaeFirstStage => MaknaeActOnePreview ? MaknaeActOneFirstStage : 8611;
+    public static bool MaknaeStoryEnabled => Environment.GetEnvironmentVariable("BNSM_MAKNAE_ACT_ONE_PREVIEW") != "0";
+#if BNSM_SERVER
+    internal static bool LegacyHongForVerification { get; set; }
+#else
+    private const bool LegacyHongForVerification = false;
+#endif
+    public static int MaknaeFirstStage => MaknaeStoryEnabled ? MaknaeActOneFirstStage : 8611;
     public const uint ProgressOperation = 15;
+    public const uint RetreatOperation = 16;
     private const int MaknaeCardOffer = 2000000276;
     private const int MaknaeFragmentOffer = MaknaeCardOffer + 1;
 
@@ -43,26 +48,49 @@ public sealed class LocalStoryChapter
     public const int WeaponBlankId = 1900041002;
     public const int WeaponId = 109074038;
     public const int WeaponOwnerId = 30161;
+    internal const int ExtremeFragmentId = 205081296;
+    internal const int ExtremeFirstStage = 8671;
+    internal const int ExtremeFinalStage = 8682;
+    internal const string ExtremeRecruitNotice = "尚未完成「极魔篇」，暂时无法结识极魔 千甄拳。请在江湖篇章中通关「魔王·封门拳判」。";
+    internal const int BountyEvent = 900012;
+    internal const uint BountyOperation = 30;
+    internal const uint LoanDeck = 900012;
+    internal const int QingMoChallenge = 8699;
+    internal const int QingMoCardFamily = 50301;
     public const string NightSakuraFirstClaim = "900011/1";
 
-    public static LocalStoryChapter Hong => Find(HongPreview ? HongPreviewFirstStage : 8601);
+    public static LocalStoryChapter Hong => Find(LegacyHongForVerification ? 8601 : HongFirstStage);
     public static LocalStoryChapter Weapon => Find(8602);
     public static LocalStoryChapter Outfit => Find(8603);
-    public static LocalStoryChapter HongForge => Find(HongPreview ? HongForgePreviewFirstStage : LegacyHongForgeStage);
+    public static LocalStoryChapter HongForge => Find(LegacyHongForVerification ? LegacyHongForgeStage : HongForgeFirstStage);
 
     private static readonly Lazy<Dictionary<int, LocalStoryChapter>> Catalog =
         new Lazy<Dictionary<int, LocalStoryChapter>>(Load);
 
-    public int Id, TemplateId, Level, RequiredHero, PreviousStage, Act;
+    public int Id, TemplateId, Level, RequiredHero, PreviousStage, Act, RouteOrder;
     public string Line = "", MenuLabel = "", Title = "", Opening = "", Scene = "", Goal = "", RequiredHeroName = "";
     public string StoryId = "", StoryTitle = "", MapArt = "", BattleArt = "";
     public bool Boss, BattleOnly, ShareRepeatRewardLimit;
     public bool HongForgeReward;
+    public bool Trial;
+    public bool Exhibition => LocalFivefoldTrials.Find(Id) != null;
     public int SweepAfterStage, DailySweeps;
     public Reward ThreeStarReward = new Reward();
     public int[] WaveIds = Array.Empty<int>();
+    public Encounter[] Encounters = Array.Empty<Encounter>();
+    public int[] TrialLoanCards = Array.Empty<int>();
+    public int TrialLoanLevel;
     public int EnemyLevelReference, EnemyLevelMaxIncrease, EnemyLevelMaxDecrease;
     public Reward FirstReward = new Reward(), ReplayReward = new Reward();
+
+    [Serializable]
+    public sealed class Encounter
+    {
+        // Native server slot order. Zero leaves the slot empty.
+        public int[] Cards = Array.Empty<int>();
+        public int Level;
+        public int Leader;
+    }
 
     [Serializable]
     public sealed class Reward
@@ -85,13 +113,18 @@ public sealed class LocalStoryChapter
         public int Version;
         public LocalStoryChapter[] Stages = Array.Empty<LocalStoryChapter>();
         public LocalStoryChapter[] MaknaeActOnePreviewStages = Array.Empty<LocalStoryChapter>();
-        public LocalStoryChapter[] HongPreviewStages = Array.Empty<LocalStoryChapter>();
+        public LocalStoryChapter[] BountyStages = Array.Empty<LocalStoryChapter>();
     }
 
     public static IEnumerable<LocalStoryChapter> All => Catalog.Value.Values;
 
     public static LocalStoryChapter Find(int id) =>
         Catalog.Value.TryGetValue(id, out var stage) ? stage : null;
+
+    internal static bool IsVisible(LocalStoryChapter stage) => stage != null &&
+        (LocalContentPackages.HongStages.Any(entry => entry.Id == stage.Id) ||
+            MaknaeStoryEnabled && stage.StoryId == "maknae" ||
+            stage.StoryId == "extreme" || stage.StoryId == "extremeForge" || stage.Trial || stage.Exhibition);
 
     public static bool IsMaknaeFamily(int ancestor) => ancestor == MaknaeCardId;
 
@@ -109,20 +142,21 @@ public sealed class LocalStoryChapter
         if (asset == null) throw new InvalidDataException("Missing story catalog asset");
         var definition = JsonUtility.FromJson<Definition>(asset.text);
 #endif
-        if (MaknaeActOnePreview && definition?.Stages != null)
+        if (MaknaeStoryEnabled && definition?.Stages != null)
         {
             if (definition.MaknaeActOnePreviewStages == null || definition.MaknaeActOnePreviewStages.Length == 0)
                 throw new InvalidDataException("Missing Maknae act one preview stages");
             definition.Stages = definition.Stages.Where(stage => stage?.StoryId != "maknae")
                 .Concat(definition.MaknaeActOnePreviewStages).ToArray();
         }
-        if (HongPreview && definition?.Stages != null)
-        {
-            if (definition.HongPreviewStages == null || definition.HongPreviewStages.Length == 0)
-                throw new InvalidDataException("Missing Hong preview stages");
-            definition.Stages = definition.Stages.Where(stage => stage.Id != 8601 && stage.Id != LegacyHongForgeStage)
-                .Concat(definition.HongPreviewStages).ToArray();
-        }
+        if (!LegacyHongForVerification && definition?.Stages != null)
+            definition.Stages = definition.Stages.Where(stage => stage?.Id != 8601 && stage?.Id != LegacyHongForgeStage)
+                .Concat(LocalContentPackages.HongStages).ToArray();
+        if (LegacyHongForVerification && definition?.Stages != null)
+            definition.Stages.Single(stage => stage.Id == 8602).PreviousStage = 0;
+        if (definition?.Stages != null)
+            definition.Stages = definition.Stages.Concat(definition.BountyStages ?? Array.Empty<LocalStoryChapter>())
+                .Concat(LocalFivefoldTrials.Chapters()).ToArray();
         return Validate(definition);
     }
 
@@ -141,6 +175,15 @@ public sealed class LocalStoryChapter
                 stage.RequiredHero != 0 && string.IsNullOrWhiteSpace(stage.RequiredHeroName) || stages.ContainsKey(stage.Id))
                 throw new InvalidDataException("Invalid or duplicate story stage: " + stage?.Id);
             stage.WaveIds ??= Array.Empty<int>();
+            stage.Encounters ??= Array.Empty<Encounter>();
+            stage.TrialLoanCards ??= Array.Empty<int>();
+            if (stage.Encounters.Any(wave => wave == null || wave.Cards == null || wave.Cards.Length != 5 ||
+                    wave.Cards.Any(id => id < 0) || wave.Cards.All(id => id == 0) || wave.Level is < 1 or > 99 ||
+                    wave.Leader is < 0 or > 5 || wave.Leader > 0 && wave.Cards[wave.Leader - 1] == 0) ||
+                stage.Trial && (!stage.BattleOnly || stage.Encounters.Length == 0 || stage.PreviousStage != 0 ||
+                    stage.TrialLoanCards.Length != 5 || stage.TrialLoanCards.Any(id => id <= 0) ||
+                    stage.TrialLoanCards.Distinct().Count() != 5 || stage.TrialLoanLevel is < 1 or > 99))
+                throw new InvalidDataException("Invalid fixed encounter: " + stage.Id);
             if (stage.WaveIds.Any(id => id <= 0) || stage.EnemyLevelReference < 0 || stage.EnemyLevelReference > 99 ||
                 stage.EnemyLevelMaxIncrease < 0 || stage.EnemyLevelMaxIncrease > 20 || stage.EnemyLevelMaxDecrease < 0 || stage.EnemyLevelMaxDecrease > 20 ||
                 stage.EnemyLevelReference == 0 && (stage.EnemyLevelMaxIncrease != 0 || stage.EnemyLevelMaxDecrease != 0))
@@ -199,6 +242,7 @@ public sealed class LocalStoryChapter
         stage.DescAlias = Goal;
         stage.DungeonNameAlias = Title;
         stage.RewardExp = stage.CardRewardExp = stage.Gem = 0;
+        if (Trial || Exhibition) stage.ConsumeStamina = 0;
         stage.NpcRewardId.Clear();
         stage.NpcRewardIdType.Clear();
         stage.NpcRewardIdAlias.Clear();
@@ -225,6 +269,24 @@ public sealed class LocalStoryChapter
         battle.Id = Id;
         battle.StageBg = BattleArtPrefix + BattleArt;
         battle.RaidBossId = 0;
+        if (Encounters.Length > 0)
+        {
+            battle.WaveList.Clear();
+            for (int index = 0; index < Encounters.Length; index++)
+            {
+                var source = Encounters[index];
+                var wave = new BattleWaveInfo { Id = index + 1, ProbId = 1, Prob = 1, BossWave = source.Leader > 0 };
+                for (int slot = 0; slot < source.Cards.Length; slot++)
+                {
+                    int card = source.Cards[slot];
+                    if (card == 0) continue;
+                    bool leader = slot + 1 == source.Leader;
+                    wave.MobCardInfoList.Add(new MobCardInfo { Pos = slot + 1, CardId = card, Level = source.Level,
+                        Front = slot is >= 1 and <= 3, ShowCard = true, BossMob = leader, MainMob = leader });
+                }
+                battle.WaveList.Add(wave);
+            }
+        }
         if (Boss)
         {
             int lastWave = battle.WaveList.Max(wave => wave.Id);

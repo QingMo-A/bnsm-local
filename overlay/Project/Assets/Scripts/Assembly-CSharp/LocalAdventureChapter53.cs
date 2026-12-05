@@ -18,7 +18,10 @@ internal static class LocalAdventureChapter53
     public const string BattlePrefab = "BG_BattleLocalBirch";
 
     public static bool Enabled =>
-        Environment.GetEnvironmentVariable("BNSM_CHAPTER53_PREVIEW") == "1";
+#if !BNSM_SERVER
+        LocalMode.Enabled &&
+#endif
+        Environment.GetEnvironmentVariable("BNSM_CHAPTER53_PREVIEW") != "0";
 
     internal sealed class Chapter
     {

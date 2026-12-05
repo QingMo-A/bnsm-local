@@ -5,15 +5,17 @@ internal sealed partial class ProtocolRouter
     private Reply? HandleLoot(string name,object? request,LocalPlayer p,SessionKeyInfo session,byte[] payload,Func<object?,Reply> ok,Func<string,ServerErrorCode,Reply> fail)
     {
         if(name is not ("GS_OPEN_INVENTORY_BOX_ITEM_REQUEST" or "GS_NORMAL_BATTLE_SKIP_REQUEST" or "GS_NORMAL_BATTLE_END_CONFIRM_REQUEST"))return null;
-        string key=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{session.loginSessionKey}/{name}/{session.sequenceNo}")));
-        string fingerprint=Convert.ToHexString(SHA256.HashData(payload));
+        var ending = request as GsNormalBattleEndConfirmRequest;
+        bool stamped = ending is { timeStamp: not 0 };
+        string key = stamped ? $"battle/{ending!.timeStamp}"
+            : Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{session.loginSessionKey}/{name}/{session.sequenceNo}")));
+        string fingerprint = stamped ? LocalBattleAttempts.SettlementFingerprint(ending!, session) : Convert.ToHexString(SHA256.HashData(payload));
         if(p.LootReceipts.TryGetValue(key,out var prior))
         {
             if (prior.Fingerprint != fingerprint)
                 return fail("loot sequence reused with different parameters", ServerErrorCode.ERROR_INVALID_ID);
-            if (request is GsNormalBattleEndConfirmRequest end && LocalStoryChapter.Find((int)end.stageId) != null &&
-                p.ActiveBattleStamp != 0 && p.ActiveBattleStamp != end.timeStamp)
-                return fail("story settlement belongs to an earlier battle", ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
+            if (stamped && p.ActiveBattleStamp != 0 && p.ActiveBattleStamp != ending!.timeStamp)
+                return fail("stale battle settlement belongs to an earlier battle", ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
             return new(prior.Command,WireCodec.Deserialize(typeof(SessionKeyInfo).Assembly.GetType(prior.TypeName,true),Convert.FromBase64String(prior.Payload)),prior.Name);
         }
         var result=request switch {
@@ -99,11 +101,21 @@ internal sealed partial class ProtocolRouter
         p.Moonstone+=(uint)moonstone;result.currentMoonStone=p.Moonstone;result.currentCoinInfo=Coins(p);return ok(result);
     }
 
-    private bool AddStageRow(LocalPlayer p,ShopGrant grant,BscTable.NPC_REWARD_TYPE type,int id,int count,HashSet<int>? path=null)
+    private bool AddStageRow(LocalPlayer p,ShopGrant grant,BscTable.NPC_REWARD_TYPE type,int id,int count,
+        int ordinaryCount=0,int materialMultiplier=1,HashSet<int>? path=null)
     {
         if(count<=0)return false;
         if(type==BscTable.NPC_REWARD_TYPE.NPC_REWARD_TYPE_ITEM)
+        {
+            if(ordinaryCount>0&&materialMultiplier>1&&catalog.ItemsById.TryGetValue(id,out var item)&&
+                item.ItemType is BscTable.ITEM_TYPE.ITEM_TYPE_INGREDIENT or BscTable.ITEM_TYPE.ITEM_TYPE_EMPOWERSTONE)
+            {
+                long adjusted=count+(materialMultiplier-1L)*ordinaryCount;
+                if(adjusted>int.MaxValue)return false;
+                count=(int)adjusted;
+            }
             return AddShopReward(p,grant,BscTable.REWARD_TYPE.REWARD_TYPE_ITEM,id,count);
+        }
         if(type==BscTable.NPC_REWARD_TYPE.NPC_REWARD_TYPE_CARD)return AddShopReward(p,grant,BscTable.REWARD_TYPE.REWARD_TYPE_CARD,id,count);
         if(type!=BscTable.NPC_REWARD_TYPE.NPC_REWARD_TYPE_GROUP_ITEM)return false;
         path??=[];if(path.Count>=16||!path.Add(id))return false;
@@ -116,14 +128,16 @@ internal sealed partial class ProtocolRouter
                 int i=group.DropProb.Count==group.NpcRewardId.Count
                     ?WeightedLoot(Enumerable.Range(0,group.NpcRewardId.Count).ToArray(),x=>(int)Math.Round(group.DropProb[x]*10000))
                     :RandomNumberGenerator.GetInt32(group.NpcRewardId.Count);
-                if(!AddStageRow(p,grant,group.NpcRewardIdType[i],group.NpcRewardId[i],group.Quantity[i],path))return false;
+                int amount=group.Quantity[i];
+                if(!AddStageRow(p,grant,group.NpcRewardIdType[i],group.NpcRewardId[i],amount,
+                    n<ordinaryCount?amount:0,materialMultiplier,path))return false;
             }
             return true;
         } finally {path.Remove(id);}
     }
     private bool PlanStageLoot(LocalPlayer p,BscTable.BattleStageLink stage,bool first,bool adventure,int multiplier,ShopGrant grant)
     {
-        var rows=new Dictionary<(BscTable.NPC_REWARD_TYPE,int),int>();
+        var rows=new Dictionary<(BscTable.NPC_REWARD_TYPE,int),(int Total,int Ordinary)>();
         bool Rows(List<BscTable.NPC_REWARD_TYPE> types,List<int> ids,List<int> quantities,List<double> probs,bool firstClear) {
             if(types.Count!=ids.Count||ids.Count!=quantities.Count||probs.Count!=0&&probs.Count!=ids.Count)return false;
             for(int i=0;i<ids.Count;i++) {
@@ -139,13 +153,23 @@ internal sealed partial class ProtocolRouter
                 if(chance==0||chance<100&&Random.Shared.NextDouble()*100>=chance)continue;
 
                 var key=(types[i],ids[i]);
-                rows[key]=firstClear?Math.Max(rows.GetValueOrDefault(key),quantities[i]):rows.GetValueOrDefault(key)+quantities[i];
+                var prior=rows.GetValueOrDefault(key);
+                // First-clear entries only top up the ordinary result. Track
+                // both quantities so extra group draws keep the first-clear rate.
+                if(firstClear)rows[key]=(Math.Max(prior.Total,quantities[i]),prior.Ordinary);
+                else {
+                    long total=(long)prior.Total+quantities[i];
+                    if(total is <=0 or >int.MaxValue)return false;
+                    rows[key]=((int)total,(int)total);
+                }
             }
             return true;
         }
         if(!Rows(stage.NpcRewardIdType,stage.NpcRewardId,stage.RewardQuantity,stage.DropProb,false))return false;
         if(first&&!Rows(stage.FirstNpcRewardIdType,stage.FirstNpcRewardId,stage.FirstRewardQuantity,stage.FirstDropProb,true))return false;
-        foreach(var (key,count) in rows)if(!AddStageRow(p,grant,key.Item1,key.Item2,count))return false;
+        int materialMultiplier=adventure?LocalContentPackages.AdventureMaterialQuantityMultiplier:1;
+        foreach(var (key,count) in rows)
+            if(!AddStageRow(p,grant,key.Item1,key.Item2,count.Total,count.Ordinary,materialMultiplier))return false;
         grant.Gold+=(uint)Math.Max(0,stage.Gold);return true;
     }
     private (uint Exp,uint Level,uint Stamina)? StageGrowth(LocalPlayer p,ulong earnedExp,uint spendStamina)

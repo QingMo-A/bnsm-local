@@ -225,7 +225,12 @@ internal sealed partial class ProtocolRouter
                 return ok(new GsShuffleChainBattleBuffOk{chainBattleRecord=ChainRecord(player),coinInfo=Coins(player)});
             }
             if(step.StepType==BscTable.CHAIN_BATTLE_STEP_TYPE.CHAIN_BATTLE_STEP_BUFF)return Invalid("请先确认当前关卡增益");
-            if(request is GsGetChainBattleCardInfoRequest)return ok(ChainPreview(player));
+            if(request is GsGetChainBattleCardInfoRequest)
+            {
+                if(Dedicated && Bots.All().Count==0)
+                    return fail("没有可用于武神之路的居民，请由服主添加",ServerErrorCode.ERROR_NOT_EXIST_PVP_AI_DECK);
+                return ok(ChainPreview(player));
+            }
             if(request is GsChainBattleStartRequest start)
             {
                 if(start.stepId!=state.Step||start.deckid!=20||state.Enemy.Length==0)return Invalid("关卡或对手已改变，请重新选择卡组");

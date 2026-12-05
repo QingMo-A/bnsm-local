@@ -74,6 +74,9 @@ result['apk']=str(target)
 manifest=ROOT/'Builds/latest-artifacts.json'
 index=json.loads(manifest.read_text(encoding='utf-8-sig'))
 index['integratedTrial']={k:result[k] for k in ['apk','sha256','bytes','package','embeddedCoreSha256','releaseChannel']}
+for key in ('version', 'versionCode'):
+    if key in result:
+        index['integratedTrial'][key] = result[key]
 if manager is not None:index['saveManager']={k:manager[k] for k in ['apk','sha256','bytes','package','versionCode','gameSha256']}
 manifest.write_text(json.dumps(index,ensure_ascii=False,indent=2),encoding='utf-8')
 print(json.dumps(dict(published=str(target),sha256=inspection['sha256'],installed=result['installed'],passed=True)))

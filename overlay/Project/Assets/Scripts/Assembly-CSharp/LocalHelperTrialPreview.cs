@@ -7,17 +7,40 @@ using UnityEngine;
 public sealed class LocalHelperTrialPreview : MonoBehaviour
 {
     private static readonly bool requested=Array.IndexOf(Environment.GetCommandLineArgs(),"-bnsm-helper-outfit-preview")>=0&&Array.IndexOf(Environment.GetCommandLineArgs(),"-bnsm-probe")>=0;
+    public static readonly bool Windwrap=Array.IndexOf(Environment.GetCommandLineArgs(),"-bnsm-helper-windwrap-preview")>=0;
     public static bool Enabled {get{return requested&&LocalMode.Enabled;}}
     public static bool UseTrial=true;
     private Font previewFont;
     private bool switching;
     private static readonly FieldInfo helperType=typeof(BscHelperHouseDialog).GetField("_currentHelperType",BindingFlags.Instance|BindingFlags.NonPublic);
 
+    public static bool IsWindwrapModel(string nativeFile)
+    {
+        return Enabled && UseTrial && Windwrap && WindwrapName(nativeFile) != null;
+    }
+
+    public static string WindwrapName(string nativeFile)
+    {
+        if (nativeFile == null || nativeFile.Length != 14 ||
+            (!nativeFile.EndsWith("_00", StringComparison.Ordinal) && !nativeFile.EndsWith("_05", StringComparison.Ordinal)))
+            return null;
+        if (nativeFile.StartsWith("1004A/1004A", StringComparison.OrdinalIgnoreCase)) return "MikoWindwrap";
+        if (nativeFile.StartsWith("1004B/1004B", StringComparison.OrdinalIgnoreCase)) return "MollyWindwrap";
+        if (nativeFile.StartsWith("1004C/1004C", StringComparison.OrdinalIgnoreCase)) return "SophiaWindwrap";
+        return null;
+    }
+
     public static Live2DModelSetting LoadSetting(string nativeFile)
     {
+        if(IsWindwrapModel(nativeFile)) {
+            string name = WindwrapName(nativeFile);
+            var outfit=Resources.Load<GameObject>("helper/LocalWindwrap/" + name);
+            if(outfit==null)throw new InvalidOperationException("Missing Windwrap trial asset: " + name);
+            return outfit.GetComponent<Live2DModelSetting>();
+        }
         var formal=LocalHelperCostumeTables.LoadModel(nativeFile);
         if(formal!=null)return formal;
-        if(Enabled&&UseTrial) {
+        if(Enabled&&UseTrial&&!Windwrap) {
             string name=null;
             if(string.Equals(nativeFile,"1004A/1004A_05",StringComparison.OrdinalIgnoreCase))name="miko";
             if(string.Equals(nativeFile,"1004B/1004B_05",StringComparison.OrdinalIgnoreCase))name="molly";
@@ -55,14 +78,14 @@ public sealed class LocalHelperTrialPreview : MonoBehaviour
         var oldMatrix=GUI.matrix;GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
         float width=Screen.width/scale;
         GUILayout.BeginArea(new Rect(width-425,75,405,145),GUI.skin.box);
-        GUILayout.Label("青墨·夜樱 · 独立试装预览");
+        GUILayout.Label(Windwrap?"白练·行风 · 助手试装":"青墨·夜樱 · 独立试装预览");
         GUI.enabled=!switching;
         GUILayout.BeginHorizontal();
         if(GUILayout.Button("茉莉",GUILayout.Height(31)))StartCoroutine(Select(1));
         if(GUILayout.Button("米可",GUILayout.Height(31)))StartCoroutine(Select(3));
         if(GUILayout.Button("索菲娅",GUILayout.Height(31)))StartCoroutine(Select(2));
         GUILayout.EndHorizontal();
-        if(GUILayout.Button(UseTrial?"查看原服装":"查看夜樱试装",GUILayout.Height(31))) {
+        if(GUILayout.Button(UseTrial?"查看原服装":Windwrap?"查看白练·行风":"查看夜樱试装",GUILayout.Height(31))) {
             UseTrial=!UseTrial;
             var house=UnityEngine.Object.FindObjectOfType<BscHelperHouseDialog>();
             if(house!=null)house.SendMessage("ChangeHelperInfo",SendMessageOptions.RequireReceiver);

@@ -74,9 +74,11 @@ internal sealed partial class ProtocolRouter
             uint hp=Raids.Hp(card,(uint)card.Level);result.bigBossIDList.Add((uint)card.Id);result.bigBossHPList.Add(p.Raids.BossHp.GetValueOrDefault((uint)card.Id,hp));result.bigBossFullHPList.Add(hp);result.recallFlag.Add(true);
         }return result;
     }
-    private Reply FeatureReceipt(LocalPlayer p,Dictionary<string,LocalMutationReceipt> receipts,string name,SessionKeyInfo session,byte[] payload,Func<Reply> execute,Func<string,ServerErrorCode,Reply> fail,bool mutation=true)
+    private Reply FeatureReceipt(LocalPlayer p,Dictionary<string,LocalMutationReceipt> receipts,string name,SessionKeyInfo session,byte[] payload,Func<Reply> execute,Func<string,ServerErrorCode,Reply> fail,bool mutation=true,LocalRankCombatRequest? battleReceipt=null)
     {
-        string key=Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{session.loginSessionKey}/{name}/{session.sequenceNo}"))),fingerprint=Convert.ToHexString(SHA256.HashData(payload));
+        string key = battleReceipt == null ? Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{session.loginSessionKey}/{name}/{session.sequenceNo}")))
+            : $"battle/{battleReceipt.operation}/{battleReceipt.mode}/{battleReceipt.stamp}";
+        string fingerprint = battleReceipt == null ? Convert.ToHexString(SHA256.HashData(payload)) : LocalBattleAttempts.SettlementFingerprint(battleReceipt, session);
         if(mutation&&receipts.TryGetValue(key,out var old)) {
             if(old.Fingerprint!=fingerprint)return fail("request sequence reused with different parameters",ServerErrorCode.ERROR_INVALID_ID);
             if(name is "GS_WORLD_WAR_READY_REQUEST" or "GS_WORLD_WAR_START_REQUEST"){
@@ -109,6 +111,8 @@ internal sealed partial class ProtocolRouter
             if(message is LocalRankCombatReply {operation:4} castleStart&&(p.Competitive.ActiveMode!=18||p.Competitive.Stamp!=castleStart.stamp||p.ActiveBattleStamp!=castleStart.stamp))return fail("castle start belongs to an ended or replaced encounter",ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
             if(message is LocalRankCombatReply {operation:1} pvpStart&&(p.Competitive.Stamp!=pvpStart.stamp||p.ActiveBattleStamp!=pvpStart.stamp))return fail("competitive start belongs to an ended or replaced battle",ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
             if(message is LocalRankCombatReply {operation:2 or 3} pvpDone&&((p.Competitive.Stamp!=0&&p.Competitive.Stamp!=pvpDone.stamp)||(p.ActiveBattleStamp!=0&&p.ActiveBattleStamp!=pvpDone.stamp)))return fail("old competitive completion cannot replace the current battle",ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
+            if(message is LocalRankCombatReply { operation: 10 } retreat && p.ActiveBattleStamp != 0 && p.ActiveBattleStamp != retreat.stamp)
+                return fail("stale battle retreat cannot replace the current battle", ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
             if(message is LocalRankCombatReply {operation:11 or 12 or 14} castleDone&&((p.Competitive.Stamp!=0&&p.Competitive.Stamp!=castleDone.stamp)||(p.ActiveBattleStamp!=0&&p.ActiveBattleStamp!=castleDone.stamp)))return fail("old castle completion cannot replace the current battle",ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
             if(message is GsGetCastleBattleAttackMatchOk searchPrior&&(p.ActiveStage!=null||p.Competitive.CastleTarget!=searchPrior.targetUserInfo.uid||p.Competitive.CastleSearches!=searchPrior.attackMatchTryCount))return fail("castle search result expired; search again",ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
             return new(old.Command,message,old.Name);

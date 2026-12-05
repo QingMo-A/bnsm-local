@@ -10,6 +10,11 @@ from pathlib import Path
 from workspace import OVERLAY, REPO, digest, file_path, text_bytes
 
 
+MOD_FILES = ('README.md', 'adventure-material-drops.json', 'compile_profile.py', 'data-mod-api-v1.json', 'data_mods.py', 'generate_android_fields.py', 'hong-boost-example.json', 'local-tools.json', 'pizidao-maid-v2/README.md', 'pizidao-maid-v2/manifest.json', 'pizidao-maid-v2/rules.json', 'portrait-editor.json')
+PLATFORM_FILES = ('WindowsPreview/LocalRuntime.ps1', 'WindowsPreview/Manage-LocalBots.cmd', 'WindowsPreview/Manage-LocalBots.py', 'WindowsPreview/Open-ServerLogs.cmd', 'WindowsPreview/README.txt', 'WindowsPreview/SaveManager.ps1', 'WindowsPreview/ServerConnection.ps1', 'WindowsPreview/Start-LocalGame.cmd', 'WindowsPreview/Start-LocalGame.ps1', 'WindowsPreview/Start-PortraitEditor.cmd', 'WindowsPreview/Start-RecoveryGame.ps1', 'WindowsPreview/Start-SaveManager.cmd', 'WindowsPreview/StartupSplash.ps1', 'WindowsPreview/Upgrade-ModRuntime.cmd', 'WindowsPreview/Upgrade-ModRuntime.ps1', 'WindowsPreview/服务器设置.cmd', 'build_ios_trial.py', 'build_ssd_gradle.py', 'fetch_android_tools.py', 'finalize_dedicated_ubuntu.py', 'install_android_dependencies.py', 'prepare_ssd_gradle.py', 'publish_dedicated_ubuntu.py', 'publish_dedicated_windows.ps1')
+PLATFORM_PREFIXES = ('Tools/iOS/', 'IosSaveManager/', 'ServerBuildSource/WindowsHost/Ubuntu/', 'ServerBuildSource/WindowsHost/Dedicated/')
+PLATFORM_EXTENSIONS = ('.cmd', '.cs', '.csproj', '.entitlements', '.example', '.gradle', '.java', '.json', '.md', '.mm', '.pbxproj', '.plist', '.props', '.ps1', '.py', '.sh', '.swift', '.txt', '.xcscheme', '.xml', '.yml')
+
 BASELINE = "defe97bc"
 PROJECT = "Project/"
 SOURCE_PREFIXES = (
@@ -32,8 +37,21 @@ STORY_RESOURCES = {
 }
 
 
+def public_source_path(path):
+    name = Path(path).name.casefold()
+    return not any(folder in path.casefold() for folder in ("/bin/", "/obj/", "/__pycache__/")) and not (
+        "zhouyu" in name or "rulan" in name or name.startswith("localclientdatamodprobe")
+    )
+
+
 def standalone(path):
     ext = Path(path).suffix
+    if not public_source_path(path):
+        return False
+    if path in {"ServerBuildSource/ContentPackages.props", "Research/AndroidInProcess/Compatibility/UnityPortable.csproj"}:
+        return True
+    if path in PLATFORM_FILES or path.startswith(PLATFORM_PREFIXES) and ext.lower() in PLATFORM_EXTENSIONS:
+        return True
     if path.startswith("ServerBuildSource/"):
         return ext in {".cs", ".csproj", ".xml"} and Path(path).name != "TableExtractor.cs"
     if path.startswith("AndroidSaveManager/"):
@@ -41,7 +59,11 @@ def standalone(path):
     if path.startswith("WindowsPreview/LocalServer/data/"):
         return path.split("/")[4:] == [] and Path(path).name in RUNTIME_CONFIG
     if path.startswith("Verification/"):
-        return ext in {".cs", ".csproj", ".py"}
+        return ext in {".cs", ".csproj", ".py", ".java"}
+    if path.startswith("Tools/Mods/"):
+        return path.removeprefix("Tools/Mods/") in MOD_FILES
+    if path.startswith("Research/AndroidInProcess/"):
+        return ext in {".cs", ".csproj", ".java", ".xml", ".py", ".md"}
     if path.startswith("SourceArt/"):
         return path == "SourceArt/原创剧情制作流程.md"
     return path in ROOT_FILES
@@ -50,6 +72,8 @@ def standalone(path):
 def authored_project_asset(path):
     resources = path.removeprefix("Project/Assets/Resources/")
     if resources != path:
+        if resources == "LocalContent.meta" or re.fullmatch(r"LocalContent/(Hong|HongDialogue|Profile)\.json(?:\.meta)?", resources):
+            return True
         if resources in STORY_RESOURCES:
             return True
         if re.fullmatch(r"prefabs/episode/LocalChapter5[3-6]_(Start|End)\.prefab(?:\.meta)?", resources):
@@ -60,9 +84,9 @@ def authored_project_asset(path):
 
 
 def prior_client_source(path):
-    return (path.startswith(SOURCE_PREFIXES) and
+    return public_source_path(path) and ((path.startswith(SOURCE_PREFIXES) and
             path.endswith((".cs", ".cs.meta", ".java", ".java.meta", ".xml", ".xml.meta"))) or (
-            path.startswith("Project/ProjectSettings/") and path.endswith((".asset", ".txt")))
+            path.startswith("Project/ProjectSettings/") and path.endswith((".asset", ".txt"))))
 
 
 def git(root, *args, stdin=None):

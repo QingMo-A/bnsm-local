@@ -62,13 +62,14 @@ def apply_patches(project, rows):
         checksum = digest(original)
         if checksum == row["after"]:
             continue
-        if checksum != row["before"]:
+        source = next((option for option in [row, *row.get("updates", [])] if option["before"] == checksum), None)
+        if source is None:
             raise ValueError(f"Unsupported baseline version for {relative}")
         if row["after"] is None:
             target.unlink()
             continue
         lines = original.decode("utf-8").splitlines(keepends=True)
-        for offset, count, replacement in reversed(row["hunks"]):
+        for offset, count, replacement in reversed(source["hunks"]):
             lines[offset:offset + count] = replacement
         patched = "".join(lines).encode("utf-8")
         if digest(patched) != row["after"]:

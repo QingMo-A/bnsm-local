@@ -1,6 +1,6 @@
 // Match offers contain immutable template inputs, not references to resident saves.
 // Preview, start, castle detail and reconnect therefore rebuild the same legal deck.
-internal sealed record LocalBotBuildTuning(uint Level,int Rank,double EnchantFactor,double SkillFactor);
+internal sealed record LocalBotBuildTuning(uint Level,int Rank,double EnchantFactor,double SkillFactor,bool Coordinated=false);
 internal sealed class LocalCompetitiveOffer
 {
     public uint Uid {get;set;}
@@ -15,6 +15,8 @@ internal sealed class LocalCompetitiveOffer
     public uint Rank {get;set;}
     public int LadderVersion {get;set;}
     public int GrowthStage {get;set;}
+    public int RosterVersion {get;set;}
+    public uint HumanMode {get;set;}
 }
 internal sealed class LocalCompetitiveProgress
 {
@@ -45,11 +47,13 @@ internal sealed partial class ProtocolRouter
     {
         grade=Math.Clamp(grade,0,4);
         int offset=new[]{12,6,2,0,0}[grade];
-        return new(){Uid=source.Uid,Revision=source.Revision,Seed=source.Seed,Name=source.Profile.Nickname+" · "+CompetitiveGradeNames[grade]+"人机",Style=source.Style,CreatedAt=source.CreatedAt,Grade=grade,Badge=badge,Level=(uint)Math.Max(1,(int)p.Level-offset)};
+        return new(){Uid=source.Uid,Revision=source.Revision,Seed=source.Seed,Name=source.Profile.Nickname+" · "+CompetitiveGradeNames[grade]+"人机",Style=source.Style,CreatedAt=source.CreatedAt,Grade=grade,Badge=badge,Level=(uint)Math.Max(1,(int)p.Level-offset),RosterVersion=1};
     }
     private List<LocalCompetitiveOffer> CompetitiveOffers(LocalPlayer p,uint mode)
     {
-        if(p.Competitive.Offers.TryGetValue(mode,out var existing)&&existing.Count>0&&(mode!=18||existing.All(x=>x.Level>=35))){AssignCompetitiveRanks(p,mode,existing);return existing;}
+        if (Dedicated) return HumanCompetitiveOffers(p, mode);
+        if(p.Competitive.Offers.TryGetValue(mode,out var existing)&&existing.Count>0&&
+            existing.All(x=>x.Uid!=LocalQingMoIdentity.Uid)&&(mode!=18||existing.All(x=>x.Level>=35))){AssignCompetitiveRanks(p,mode,existing);return existing;}
         int grade=CompetitiveBaseGrade(p,mode);
         var sources=CompetitiveSources(p,mode);
         var result=sources.Select((source,i)=>MakeCompetitiveOffer(p,source,grade+(i%3==0?1:i%3==2?-1:0),(uint)(i%3))).ToList();
@@ -63,7 +67,7 @@ internal sealed partial class ProtocolRouter
     }
     private LocalBot[] CompetitiveSources(LocalPlayer p,uint mode)
     {
-        var residents=Bots.All().OrderBy(bot=>bot.Uid).ToArray();
+        var residents=Bots.All().Where(bot => bot.Uid != LocalQingMoIdentity.Uid).OrderBy(bot=>bot.Uid).ToArray();
         if(mode is 18 or 44||residents.Length==0)return residents;
         uint count=(uint)residents.Length;
         uint salt=unchecked(p.Uid*2654435761u+mode*2246822519u);
@@ -86,27 +90,44 @@ internal sealed partial class ProtocolRouter
             offer.Rank=candidate;used.Add(candidate);
         }
     }
-    private LocalPlayer CompetitiveProfile(LocalCompetitiveOffer offer,uint factionDeck=0)
+    private LocalPlayer CompetitiveProfile(LocalCompetitiveOffer offer,uint factionDeck=0,bool balanced=false,
+        HashSet<int>? excludedFamilies = null)
     {
-        string variant=$"v16/{offer.Grade}/{offer.Level}/{offer.Seed}/{offer.Style}/{offer.Name}/{factionDeck}/{offer.LadderVersion}/{offer.GrowthStage}";
-        var key=(offer.Uid,offer.Revision,variant);if(competitiveBots.TryGetValue(key,out var saved))return saved;
+        if (offer.HumanMode != 0)
+        {
+            var source = store.Find(offer.Uid);
+            return source == null ? throw new InvalidDataException("Human opponent was removed") :
+                HumanBattleProfile(source, offer.HumanMode) ?? throw new InvalidDataException("Human opponent no longer has an eligible deck");
+        }
+        string variant=$"v16/{offer.Grade}/{offer.Level}/{offer.Seed}/{offer.Style}/{offer.Name}/{factionDeck}/{offer.LadderVersion}/{offer.GrowthStage}/{offer.RosterVersion}/{balanced}";
+        var key=(offer.Uid,offer.Revision,variant);
+        if(excludedFamilies==null&&competitiveBots.TryGetValue(key,out var saved))return saved;
         int grade=Math.Clamp(offer.Grade,0,4);string strength=grade==0?"casual":grade<=2?"regular":grade==3?"expert":"legend";
         int maxRank=Math.Min((int)catalog.Numbers[BscTable.NUMBER_TYPE.MAX_CARD_RANK],catalog.ContentValue(BscTable.CONTENT_OPEN_TYPE.CONTENTS_LIMITED_CARD_EVOLVE));
-        var tuning=new LocalBotBuildTuning(offer.Level,new[]{3,5,6,8,maxRank}[grade],new[]{.1,.3,.5,.7,1}[grade],new[]{.3,.5,.7,.85,1}[grade]);
+        var tuning=new LocalBotBuildTuning(offer.Level,new[]{3,5,6,8,maxRank}[grade],new[]{.1,.3,.5,.7,1}[grade],new[]{.3,.5,.7,.85,1}[grade],offer.RosterVersion>=1);
         var builder=new LocalBotBuilder(catalog);
-        var bot=builder.Build(offer.Uid,offer.Name,strength,offer.Style,offer.Seed,offer.CreatedAt,strength,factionDeck,tuning);
-        int enchantLimit=new[]{0,0,1,3,int.MaxValue}[grade];
-        foreach(var pair in bot.Profile.CardStates){
-            var state=pair.Value;var card=catalog.RequireCard(bot.Profile.CardIds[(int)pair.Key-1]);
-            if(FeatureOpen(bot.Profile,BscTable.CONTENT_OPEN_TYPE.CONTENTS_OPEN_SKILL_ENCHANT)&&state.Enchant>=catalog.Numbers[BscTable.NUMBER_TYPE.SKILL_ENCHANT_LIMIT_CARD_ENCHANT_GRADE])for(int slot=0;slot<Math.Min(7,card.SkillEnchantGroupId.Count);slot++)
-                if(catalog.SkillEnchants.TryGetValue(card.SkillEnchantGroupId[slot],out var group))state.SkillEnchants[slot]=(uint)Math.Min(enchantLimit,Math.Min(catalog.ContentValue(BscTable.CONTENT_OPEN_TYPE.CONTENTS_LIMITED_SKILL_ENCHANT),group.SkillEnchantInfoList.Max(x=>x.EnchantLevel)));
-        }
+        var bot=builder.Build(offer.Uid,offer.Name,strength,offer.Style,offer.Seed,offer.CreatedAt,strength,factionDeck,tuning,
+            card => (excludedFamilies == null || !excludedFamilies.Contains(card.EvolveFirstAncestor)) &&
+                (!balanced || FindBalanceRow((uint)card.Id) != null));
+        ApplyBotSkillEnchants(bot.Profile, new[]{0,0,1,3,int.MaxValue}[grade]);
         ApplyCompetitiveGrowth(bot.Profile,offer);
-        builder.Validate(bot);if(competitiveBots.Count>=512)competitiveBots.Clear();return competitiveBots[key]=bot.Profile;
+        builder.Validate(bot);
+        if (excludedFamilies != null) return bot.Profile;
+        if(competitiveBots.Count>=512)competitiveBots.Clear();return competitiveBots[key]=bot.Profile;
+    }
+
+    private void ApplyBotSkillEnchants(LocalPlayer profile, int limit)
+    {
+        foreach(var pair in profile.CardStates){
+            var state=pair.Value;var card=catalog.RequireCard(profile.CardIds[(int)pair.Key-1]);
+            if(FeatureOpen(profile,BscTable.CONTENT_OPEN_TYPE.CONTENTS_OPEN_SKILL_ENCHANT)&&state.Enchant>=catalog.Numbers[BscTable.NUMBER_TYPE.SKILL_ENCHANT_LIMIT_CARD_ENCHANT_GRADE])for(int slot=0;slot<Math.Min(7,card.SkillEnchantGroupId.Count);slot++)
+                if(catalog.SkillEnchants.TryGetValue(card.SkillEnchantGroupId[slot],out var group)&&group.SkillEnchantInfoList.Count>0)state.SkillEnchants[slot]=(uint)Math.Min(limit,Math.Min(catalog.ContentValue(BscTable.CONTENT_OPEN_TYPE.CONTENTS_LIMITED_SKILL_ENCHANT),group.SkillEnchantInfoList.Max(x=>x.EnchantLevel)));
+        }
     }
     private List<LocalPlayer> CompetitiveOpponents(LocalPlayer p,uint mode)=>CompetitiveOffers(p,mode).Select(x=>CompetitiveProfile(x)).ToList();
     private LocalPlayer? CastleOpponent(LocalPlayer p)
     {
+        if (Dedicated) return null;
         var c=p.Competitive;if(c.CastleOpponent?.Uid==c.CastleTarget)return CompetitiveProfile(c.CastleOpponent);
         // Old saves have a target UID but no template inputs. Adopt one once.
         var offer=CompetitiveOffers(p,18).FirstOrDefault(x=>x.Uid==c.CastleTarget);
@@ -114,10 +135,15 @@ internal sealed partial class ProtocolRouter
     }
     private LocalPlayer? AutomaticCompetitiveOpponent(LocalPlayer p,uint mode,uint iteration)
     {
+        var offer = AutomaticCompetitiveOffer(p, mode, iteration);
+        return offer == null ? null : CompetitiveProfile(offer);
+    }
+    private LocalCompetitiveOffer? AutomaticCompetitiveOffer(LocalPlayer p,uint mode,uint iteration)
+    {
         var offers=CompetitiveOffers(p,mode);if(offers.Count==0)return null;
         var progress=CompetitiveProgression(p,mode);
         uint[] cycle=progress.Battles<5?[2u,1u,2u]:[2u,2u,1u,2u,1u,0u];
         uint badge=cycle[iteration%(uint)cycle.Length];var pool=offers.Where(x=>x.Badge==badge).ToArray();
-        if(pool.Length==0)pool=offers.ToArray();return CompetitiveProfile(pool[(int)(iteration/(uint)cycle.Length%(uint)pool.Length)]);
+        if(pool.Length==0)pool=offers.ToArray();return pool[(int)(iteration/(uint)cycle.Length%(uint)pool.Length)];
     }
 }

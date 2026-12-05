@@ -70,7 +70,7 @@ internal static class FactionRegression
     {
         string folder=Path.Combine("I:/BnsmModernWork/Verification","faction-protocol-"+Guid.NewGuid().ToString("N"));var checks=new List<string>();
         void Check(bool condition,string text){if(!condition)throw new InvalidDataException(text);checks.Add(text);}
-        uint expected=0;
+        uint expected=0, expectedStreak=0, expectedMaxStreak=0;
         await using(var runtime=new LocalRuntime(root,Path.Combine(folder,"saves"),0,0,0,false)) {
             Prepare(runtime);var p=runtime.Store.All().Single();var builder=new LocalBotBuilder(runtime.Catalog);
             foreach(uint index in Enumerable.Range(1,6).Select(x=>(uint)x))foreach(string strength in LocalBotWorld.Strengths) {
@@ -84,39 +84,132 @@ internal static class FactionRegression
             Check(lobby.playInfo.battleCount==0&&p.ClearStage==0&&p.ClearHardStage==0,"Faction lobby opens without main-story progress");
             var ranks=await peer.Request<GsGetFactionArenaBattleRankInfoOk>(GameServerCommand.GS_GET_FACTION_ARENA_BATTLE_RANK_INFO_REQUEST,new GsGetFactionArenaBattleRankInfoRequest{requestCount=10});
             Check(ranks.rankInfoList.Count==0,"Fresh local ranking does not fabricate wins for bot residents");
+            uint deckId=25+entrance.factionArenaBattleDeckIndex;var legal=p.Decks[deckId].ToList();
+            p.Decks[deckId]=[];runtime.Store.Save();
             var match=await peer.Request<GsGetFactionArenaBattleEnemyInfoOk>(GameServerCommand.GS_GET_FACTION_ARENA_BATTLE_ENEMY_INFO_REQUEST,new GsGetFactionArenaBattleEnemyInfoRequest{deckIndex=entrance.factionArenaBattleDeckIndex});var enemy=match.enemyInfo;
+            Check(p.Decks[deckId].Count==0&&p.Faction.Cards.Count==0&&p.Faction.Used==0,"First search succeeds before the native deck editor without inventing cards or charging admission");
+            p.Decks[deckId]=legal;runtime.Store.Save();
             Check(enemy.cardInfoList.Count==5&&enemy.cardInfoList.All(x=>x.cardEquipInfo.Count==6&&x.skillLevel.Count==7),"Real configured bot opponent carries all equipment, gems and seven skill levels");
             Check(runtime.Router.Bots.Find(enemy.rankInfo.userInfo.uid)!=null&&enemy.rankInfo.userInfo.commonInfo.nick.Contains("人机"),"Match identifies a persistent bot instead of a hardcoded local-player identity");
             Check(p.Faction.Used==0,"Opening an opponent preview alone does not consume an entry");
-            var end=new GsUpdateFactionArenaBattleResultRequest{targetUid=enemy.rankInfo.userInfo.uid,battleResult=0,battleEndSyncData=new(),battleHistory=new()};end.useCardSeq.AddRange(p.Faction.Cards);
+            var end=new GsUpdateFactionArenaBattleResultRequest{targetUid=enemy.rankInfo.userInfo.uid,battleResult=0,battleEndSyncData=new(),battleHistory=new()};end.useCardSeq.AddRange(legal);
             await peer.Request<FailPacket>(GameServerCommand.GS_UPDATE_FACTION_ARENA_BATTLE_RESULT_REQUEST,end,success:false);
             Check(p.Faction.Battles==0&&p.Faction.Points==0,"A claimed win without a matching replay is rejected atomically");
-            var replay=new PKBattleReplayData{gameMode=BscTable.GAME_MODE.MODE_FACTION_PVP,winTeamIndex=0};replay.thumbNailInfo.Add(new(){uid=p.Uid});replay.thumbNailInfo.Add(new(){uid=p.Faction.Opponent});
-            uint slot=0;foreach(ulong sequence in p.Faction.Cards)replay.battleCardInfo.Add(new(){teamIndex=0,uid=p.Uid,cardId=p.CardIds[(int)sequence-1],cardSlotIndex=slot++});
-            slot=0;foreach(var card in enemy.cardInfoList)replay.battleCardInfo.Add(new(){teamIndex=1,uid=p.Faction.Opponent,cardId=card.cardId,cardSlotIndex=slot++});
-            replay.battleProcessInfo.Add(new());byte[] packed=WireCodec.Serialize(replay);byte[] compressed;
-            using(var output=new MemoryStream()){using(var zip=new ZLibStream(output,CompressionLevel.Fastest,true))zip.Write(packed);compressed=output.ToArray();}
-            int half=compressed.Length/2;
-            var chunk1=new GsUploadReplayDataRequest{gameMode=BscTable.GAME_MODE.MODE_FACTION_PVP,totalReplayDataSize=(uint)compressed.Length,currentReplayDataSize=(uint)half,replayData=compressed[..half],firstSendDataFlag=true};
-            await peer.Request<GsUploadReplayDataOk>(GameServerCommand.GS_UPLOAD_REPLAY_DATA_REQUEST,chunk1);
-            await peer.Request<GsUploadReplayDataOk>(GameServerCommand.GS_UPLOAD_REPLAY_DATA_REQUEST,chunk1,retry:true);
-            var chunk2=new GsUploadReplayDataRequest{gameMode=BscTable.GAME_MODE.MODE_FACTION_PVP,totalReplayDataSize=(uint)compressed.Length,currentReplayDataSize=(uint)(compressed.Length-half),replayData=compressed[half..]};
-            await peer.Request<GsUploadReplayDataOk>(GameServerCommand.GS_UPLOAD_REPLAY_DATA_REQUEST,chunk2);
+            async Task UploadReplay(PKFactionArenaBattleEnemyInfo opponent,uint winner,bool retryChunk=false)
+            {
+                uint opponentUid=opponent.rankInfo.userInfo.uid;
+                var replay=new PKBattleReplayData{gameMode=BscTable.GAME_MODE.MODE_FACTION_PVP,winTeamIndex=winner};
+                replay.thumbNailInfo.Add(new(){uid=p.Uid});
+                replay.thumbNailInfo.Add(new(){uid=opponentUid});
+                uint slot=0;
+                foreach(ulong sequence in legal)
+                    replay.battleCardInfo.Add(new(){teamIndex=0,uid=p.Uid,cardId=p.CardIds[(int)sequence-1],cardSlotIndex=slot++});
+                slot=0;
+                foreach(var card in opponent.cardInfoList)
+                    replay.battleCardInfo.Add(new(){teamIndex=1,uid=opponentUid,cardId=card.cardId,cardSlotIndex=slot++});
+                replay.battleProcessInfo.Add(new());
+                byte[] compressed;
+                using(var output=new MemoryStream()){
+                    using(var zip=new ZLibStream(output,CompressionLevel.Fastest,true))zip.Write(WireCodec.Serialize(replay));
+                    compressed=output.ToArray();
+                }
+                int half=compressed.Length/2;
+                var chunk=new GsUploadReplayDataRequest{gameMode=replay.gameMode,totalReplayDataSize=(uint)compressed.Length,currentReplayDataSize=(uint)half,replayData=compressed[..half],firstSendDataFlag=true};
+                await peer.Request<GsUploadReplayDataOk>(GameServerCommand.GS_UPLOAD_REPLAY_DATA_REQUEST,chunk);
+                if(retryChunk)await peer.Request<GsUploadReplayDataOk>(GameServerCommand.GS_UPLOAD_REPLAY_DATA_REQUEST,chunk,retry:true);
+                chunk.firstSendDataFlag=false;
+                chunk.replayData=compressed[half..];
+                chunk.currentReplayDataSize=(uint)chunk.replayData.Length;
+                await peer.Request<GsUploadReplayDataOk>(GameServerCommand.GS_UPLOAD_REPLAY_DATA_REQUEST,chunk);
+            }
+            await UploadReplay(enemy,0,retryChunk:true);
             Check(p.Faction.ReplayWinner==0,"Chunked native compressed replay uploads once despite a retried chunk");
             end.targetUid++;await peer.Request<FailPacket>(GameServerCommand.GS_UPDATE_FACTION_ARENA_BATTLE_RESULT_REQUEST,end,success:false);end.targetUid--;
             Check(p.Faction.Battles==0&&p.Faction.Opponent==end.targetUid,"Wrong target cannot claim a pending opponent's result");
             end.battleResult=1;await peer.Request<FailPacket>(GameServerCommand.GS_UPDATE_FACTION_ARENA_BATTLE_RESULT_REQUEST,end,success:false);end.battleResult=0;
             end.useCardSeq.AddRange(Enumerable.Repeat(0ul,15-end.useCardSeq.Count));end.battleHistory=null;end.battleEndSyncData=null;
             var won=await peer.Request<GsUpdateFactionArenaBattleResultOk>(GameServerCommand.GS_UPDATE_FACTION_ARENA_BATTLE_RESULT_REQUEST,end);
-            Check(won.playInfo.winCount==1&&won.playInfo.battleCount==1&&p.Faction.Used==1&&p.Faction.Points>0,"Validated win settles points, daily use and real match statistics");
+            Check(won.playInfo.winCount==1&&won.playInfo.battleCount==1&&p.Faction.Used==1&&
+                won.playInfo.currentWinStreak==1&&won.deltaPoint==5&&p.Faction.Points==5,"The first validated win gives the original five base points");
             string settled=JsonSerializer.Serialize(p.Faction);await peer.Request<GsUpdateFactionArenaBattleResultOk>(GameServerCommand.GS_UPDATE_FACTION_ARENA_BATTLE_RESULT_REQUEST,end,retry:true);
             Check(JsonSerializer.Serialize(p.Faction)==settled,"Result retry cannot duplicate points, tickets or grade rewards");
             await peer.Request<FailPacket>(GameServerCommand.GS_UPDATE_FACTION_ARENA_BATTLE_RESULT_REQUEST,end,success:false);
             Check(p.Faction.Battles==1,"Fresh request sequence cannot settle the same battle twice");
             Check(p.Missions.Counters.GetValueOrDefault(BscTable.CHECK_TYPE.MCT_ENTER_FACTION_PVP)==1&&p.Missions.Counters.GetValueOrDefault(BscTable.CHECK_TYPE.MCT_WIN_FACTION_PVP)==1,"Actual faction participation and win count once toward missions and activities");
-            expected=p.Faction.Points;runtime.Store.Save();
+            // Give this disposable fixture enough daily tickets to reach the bonus cap.
+            p.Faction.PaidLeft=13;
+            int freeLimit=runtime.Catalog.VipFor(p.VipExp).FactionPvpEnterCount;
+            Task<GsGetPvpBattleEntranceInfoOk> RefreshTickets()=>peer.Request<GsGetPvpBattleEntranceInfoOk>(
+                GameServerCommand.GS_GET_PVP_ENTRANCE_INFO_REQUEST,new GsGetPvpBattleEntranceInfoRequest());
+            int DisplayedTickets(GsGetPvpBattleEntranceInfoOk info)=>freeLimit
+                -(int)info.factionArenaBattleEntranceCount+(int)info.factionArenaBattleBuyBonusCountInfo.remainPaidCount;
+            async Task<GsUpdateFactionArenaBattleResultOk> PlayMatch(uint winner,bool retryResult=false)
+            {
+                var before=await RefreshTickets();
+                uint previousPaid=before.factionArenaBattleBuyBonusCountInfo.remainPaidCount;
+                bool usesPaid=before.factionArenaBattleEntranceCount>=(uint)freeLimit;
+                uint previousUsed=p.Faction.Used;
+                var next=await peer.Request<GsGetFactionArenaBattleEnemyInfoOk>(GameServerCommand.GS_GET_FACTION_ARENA_BATTLE_ENEMY_INFO_REQUEST,new GsGetFactionArenaBattleEnemyInfoRequest{deckIndex=entrance.factionArenaBattleDeckIndex});
+                await UploadReplay(next.enemyInfo,winner);
+                var result=new GsUpdateFactionArenaBattleResultRequest{targetUid=next.enemyInfo.rankInfo.userInfo.uid,battleResult=winner};
+                result.useCardSeq.AddRange(legal);
+                var reply=await peer.Request<GsUpdateFactionArenaBattleResultOk>(GameServerCommand.GS_UPDATE_FACTION_ARENA_BATTLE_RESULT_REQUEST,result);
+                if(retryResult) {
+                    var snapshot=JsonSerializer.Serialize(p.Faction);
+                    var retry=await peer.Request<GsUpdateFactionArenaBattleResultOk>(GameServerCommand.GS_UPDATE_FACTION_ARENA_BATTLE_RESULT_REQUEST,result,retry:true);
+                    Check(JsonSerializer.Serialize(p.Faction)==snapshot&&WireCodec.Serialize(retry).SequenceEqual(WireCodec.Serialize(reply)),
+                        "Retry of a streak win returns the same bonus and does not add points again");
+                }
+                var after=await RefreshTickets();
+                Check(p.Faction.Used==previousUsed+1&&DisplayedTickets(after)==DisplayedTickets(before)-1&&
+                    after.factionArenaBattleEntranceCount==before.factionArenaBattleEntranceCount+(usesPaid?0u:1u)&&
+                    after.factionArenaBattleBuyBonusCountInfo.remainPaidCount==previousPaid-(usesPaid?1u:0u),
+                    usesPaid?"A paid faction fight removes one displayed attempt and leaves free usage unchanged":
+                        "A free faction fight removes one displayed attempt and leaves the paid balance unchanged");
+                return reply;
+            }
+            uint[] winDeltas=[6,7,8,9,10,11,12,13,14,15,15];
+            uint total=5;
+            for(int index=0;index<winDeltas.Length;index++){
+                var reply=await PlayMatch(0,retryResult:index==0);
+                uint streak=(uint)index+2;
+                total+=winDeltas[index];
+                Check(reply.deltaPoint==winDeltas[index]&&reply.playInfo.arenaPoint==total&&p.Faction.Points==total&&
+                    reply.playInfo.currentWinStreak==streak&&reply.playInfo.maxWinStreak==streak,$"Win #{streak} gives {winDeltas[index]} points including the original capped streak bonus");
+            }
+            var lost=await PlayMatch(1);
+            Check(lost.deltaPoint==2&&lost.playInfo.arenaPoint==total-2&&lost.playInfo.currentWinStreak==0&&lost.playInfo.maxWinStreak==12,
+                "Defeat deducts two points and clears the current streak while keeping the record");
+            var nextWin=await PlayMatch(0);
+            Check(nextWin.deltaPoint==5&&nextWin.playInfo.arenaPoint==total+3&&nextWin.playInfo.currentWinStreak==1&&nextWin.playInfo.maxWinStreak==12,
+                "The first victory after a defeat restarts at five points");
+            ranks=await peer.Request<GsGetFactionArenaBattleRankInfoOk>(GameServerCommand.GS_GET_FACTION_ARENA_BATTLE_RANK_INFO_REQUEST,new GsGetFactionArenaBattleRankInfoRequest{requestCount=10});
+            Check(ranks.rankInfoList.Single().arenaPoint==total+3,"Ranking agrees with the saved total including streak bonuses");
+
+            var state=p.Faction;
+            Check(state.Used>(uint)freeLimit,"The fixture has consumed both free and paid tickets");
+            uint paidLeft=state.PaidLeft;
+            state.FreeUsed=null;
+            var migrated=await RefreshTickets();
+            Check(state.FreeUsed==(uint)freeLimit&&DisplayedTickets(migrated)==(int)paidLeft,
+                "An existing save with paid fights no longer subtracts those fights from the displayed free quota");
+            state.PaidLeft=0;
+            await peer.Request<FailPacket>(GameServerCommand.GS_GET_FACTION_ARENA_BATTLE_ENEMY_INFO_REQUEST,
+                new GsGetFactionArenaBattleEnemyInfoRequest{deckIndex=entrance.factionArenaBattleDeckIndex},success:false);
+            Check(DisplayedTickets(await RefreshTickets())==0&&state.Opponent==0,
+                "Exhausted tickets block a new preview without changing the balance");
+            state.PaidLeft=paidLeft;
+            state.Day--;
+            var newDay=await RefreshTickets();
+            Check(state.FreeUsed==0&&state.Used==0&&newDay.factionArenaBattleBuyBonusCountInfo.remainPaidCount==paidLeft&&
+                DisplayedTickets(newDay)==freeLimit+(int)paidLeft,"A new day restores free tickets and preserves the paid balance");
+            expected=p.Faction.Points;expectedStreak=p.Faction.Streak;expectedMaxStreak=p.Faction.MaxStreak;runtime.Store.Save();
         }
-        await using(var restarted=new LocalRuntime(root,Path.Combine(folder,"saves"),0,0,0,false))Check(restarted.Store.All().Single().Faction.Points==expected,"Faction points and statistics survive a fresh server instance");
+        await using(var restarted=new LocalRuntime(root,Path.Combine(folder,"saves"),0,0,0,false)){
+            var saved=restarted.Store.All().Single().Faction;
+            Check(saved.Points==expected&&saved.Streak==expectedStreak&&saved.MaxStreak==expectedMaxStreak,"Faction points and streak statistics survive a fresh server instance");
+            Check(saved.FreeUsed==0&&saved.Used==0,"The reset free-ticket counter survives a fresh server instance");
+        }
         File.WriteAllText("I:/BnsmModernWork/Verification/faction-protocol-test.json",JsonSerializer.Serialize(new{passed=true,checks,fixture=folder,realSaveChanged=false},new JsonSerializerOptions{WriteIndented=true}));Console.WriteLine("FACTION_PROTOCOL_PASSED "+checks.Count);
     }
 }

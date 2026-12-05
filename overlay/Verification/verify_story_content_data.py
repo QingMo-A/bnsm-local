@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 RESOURCES = Path(__file__).resolve().parents[1] / "Project/Assets/Resources"
-SPEAKERS = {"主角", "助手", "洪玄公", "老人", "老小", "法器匠", "押运首领"}
+SPEAKERS = {"主角", "助手", "洪玄公", "老人", "老小", "法器匠", "押运首领", "石生", "千甄拳"}
 
 
 def read_json(name):
@@ -27,7 +27,8 @@ def check_painting(name):
 
 def main():
     groups = read_json("LocalStoryCatalog.json")
-    scenes = read_json("LocalStoryDialogue.json")["Scenes"]
+    groups["HongStages"] = read_json("LocalContent/Hong.json")["Stages"]
+    scenes = read_json("LocalStoryDialogue.json")["Scenes"] + read_json("LocalContent/HongDialogue.json")["Scenes"]
     authored = {}
     for scene in scenes:
         stage = scene["Stage"]
@@ -49,7 +50,7 @@ def main():
             continue
         for stage in stages:
             arts.add(stage["BattleArt"])
-            if key.endswith("PreviewStages") and not stage.get("BattleOnly") and not authored.get(stage["Id"], {}).get("Before"):
+            if key != "Stages" and not stage.get("BattleOnly") and not authored.get(stage["Id"], {}).get("Before"):
                 raise ValueError(f"Preview story stage has no authored opening: {stage['Id']}")
     for art in sorted(arts):
         check_painting(art)

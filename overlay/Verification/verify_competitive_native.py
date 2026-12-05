@@ -8,6 +8,7 @@ ladder_rank=next((int(arg.split('=',1)[1]) for arg in sys.argv[2:] if arg.starts
 environment=os.environ.copy()
 if ladder_rank:environment['BNSM_LADDER_TEST_RANK']=str(ladder_rank)
 world_state=next((arg.split('=',1)[1] for arg in sys.argv[2:] if arg.startswith('--world-state=')),'empty')
+game=next((pathlib.Path(arg.split('=',1)[1]).resolve() for arg in sys.argv[2:] if arg.startswith('--game=')),root/'Builds/.staging/Windows/UnityRebuilt/WindowsBuild-Latest')
 if mode=='world':environment['BNSM_WORLD_TEST_STATE']=world_state
 fixture=subprocess.Popen(['dotnet',str(root/'Verification/BotWorldTests/bin/Release/net10.0/Bnsm.LocalServer.dll'),'--competitive-fixture',str(folder)],stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW,env=environment)
 try:
@@ -16,14 +17,14 @@ try:
         if fixture.poll() is not None or time.monotonic()>until:raise RuntimeError('Fixture failed '+str(folder))
         time.sleep(.2)
     endpoints=json.loads(endpoint.read_text())
-    command=[str(root/'Builds/.staging/Windows/UnityRebuilt/WindowsBuild-Latest/BnsmLocal.exe'),'-bnsm-probe','-bnsm-autoconnect','-bnsm-competitive-test','-bnsm-competitive-mode='+mode,'-bnsm-test-directory-port='+str(endpoints['directoryPort']),'-bnsm-competitive-output='+str(folder),'-screen-fullscreen','0','-screen-width','1920','-screen-height','1080','-logFile',str(folder/'client.log')]
+    command=[str(game/'BnsmLocal.exe'),'-bnsm-probe','-bnsm-autoconnect','-bnsm-competitive-test','-bnsm-competitive-mode='+mode,'-bnsm-test-directory-port='+str(endpoints['directoryPort']),'-bnsm-competitive-output='+str(folder),'-screen-fullscreen','0','-screen-width','1920','-screen-height','1080','-logFile',str(folder/'client.log')]
     if mode=='world':command.append('-bnsm-world-test-state='+world_state)
     client=subprocess.Popen(command,creationflags=subprocess.CREATE_NO_WINDOW);until=time.monotonic()+210
     report=folder/'competitive-native.json'
     while not report.exists():
         if client.poll() is not None or time.monotonic()>until:raise RuntimeError('Player did not finish '+str(folder))
         time.sleep(.4)
-    result=json.loads(report.read_text(encoding='utf-8-sig'));client.wait(timeout=15);result['nativeExitCode']=client.returncode;result['folder']=str(folder);result['clientAssemblySha256']=hashlib.sha256((root/'Builds/.staging/Windows/UnityRebuilt/WindowsBuild-Latest/BnsmLocal_Data/Managed/Assembly-CSharp.dll').read_bytes()).hexdigest()
+    result=json.loads(report.read_text(encoding='utf-8-sig'));client.wait(timeout=15);result['nativeExitCode']=client.returncode;result['folder']=str(folder);result['clientAssemblySha256']=hashlib.sha256((game/'BnsmLocal_Data/Managed/Assembly-CSharp.dll').read_bytes()).hexdigest()
     result['serverCoreSha256']=hashlib.sha256((root/'Verification/BotWorldTests/bin/Release/net10.0/Bnsm.ServerCore.dll').read_bytes()).hexdigest()
     player=json.loads((folder/'saves/players.json').read_text(encoding='utf-8-sig'))[0];state=player['Competitive']
     if mode in ['arena','rank','balance','infinite']:

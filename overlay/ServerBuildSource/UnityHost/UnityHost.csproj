@@ -9,6 +9,7 @@
     <DefineConstants>$(DefineConstants);BNSM_SERVER;BNSM_UNITY_EMBEDDED</DefineConstants>
     <Root>$(MSBuildProjectDirectory)/../..</Root>
   </PropertyGroup>
+  <Import Project="$(Root)/ServerBuildSource/ContentPackages.props" />
   <ItemGroup>
     <InternalsVisibleTo Include="Bnsm.LocalServer" />
     <EmbeddedResource Include="$(Root)/Project/Assets/Resources/LocalStoryCatalog.json" LogicalName="LocalStoryCatalog.json" />
@@ -17,6 +18,7 @@
     <Compile Include="$(Root)/ServerBuildSource/UnityRebuilt/ExportedProject/Assets/Scripts/Assembly-CSharp/LocalDebugFlags.cs" />
     <Compile Include="$(Root)/ServerBuildSource/UnityRebuilt/ExportedProject/Assets/Scripts/Assembly-CSharp/LocalEquipmentWire.cs" />
     <Compile Include="$(Root)/Project/Assets/Scripts/Assembly-CSharp/LocalRankCombatWire.cs" />
+    <Compile Include="$(Root)/Project/Assets/Scripts/Assembly-CSharp/LocalQingMoIdentity.cs" />
     <Compile Include="$(Root)/Project/Assets/Scripts/Assembly-CSharp/LocalOriginalCardDefinition.cs" />
     <Compile Include="$(Root)/Project/Assets/Scripts/Assembly-CSharp/LocalCardRegistry.cs" />
     <Compile Include="$(Root)/Project/Assets/Scripts/Assembly-CSharp/LocalHongEquipment.cs" />

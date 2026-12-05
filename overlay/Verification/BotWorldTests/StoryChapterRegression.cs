@@ -10,10 +10,9 @@ internal static class StoryChapterRegression
         Directory.CreateDirectory(folder);
         bool chapter53Preview = LocalAdventureChapter53.Enabled &&
             Path.GetFileName(folder).StartsWith("chapter53-preview-", StringComparison.Ordinal);
-        bool maknaeActPreview = LocalStoryChapter.MaknaeActOnePreview &&
+        bool maknaeActPreview = LocalStoryChapter.MaknaeStoryEnabled &&
             Path.GetFileName(folder).StartsWith("maknae-act-preview-", StringComparison.Ordinal);
-        bool hongPreview = LocalStoryChapter.HongPreview &&
-            Path.GetFileName(folder).StartsWith("hong-preview-", StringComparison.Ordinal);
+        bool hongPreview = Path.GetFileName(folder).StartsWith("hong-preview-", StringComparison.Ordinal);
         await using var runtime = new LocalRuntime(root, Path.Combine(folder, "saves"), 0, 0, 0, false);
         bool savedPreview = (hongPreview || maknaeActPreview) && runtime.Store.All().Count != 0;
         if (!savedPreview) InitializeFixture(runtime, folder, chapter53Preview || hongPreview, maknaeActPreview);
@@ -76,8 +75,9 @@ internal static class StoryChapterRegression
         runtime.Store.Save();
     }
 
-    internal static async Task Run(string root)
+    internal static async Task Run(string root, bool legacyHong, int expectedHongDamage)
     {
+        LocalStoryChapter.LegacyHongForVerification = legacyHong;
         string save = Path.Combine(root, "..", "Verification", "story-protocol-" + Guid.NewGuid().ToString("N"), "saves");
         await using var runtime = new LocalRuntime(root, save, 0, 0, 0, false);
         FactionRegression.Prepare(runtime);
@@ -108,7 +108,10 @@ internal static class StoryChapterRegression
             var started = await peer.Request<GsNormalBattleStartOk>(Start, Enter(chapter));
             return await peer.Request<GsNormalBattleEndConfirmOk>(End, Result(chapter, started.timeStamp, true));
         }
-        if (LocalStoryChapter.HongPreview)
+        var firstDamage = LocalHongCard.CreateEffect(LocalHongCard.FirstEffectId, _ => throw new InvalidOperationException());
+        Check(firstDamage.EffectValue[1] == expectedHongDamage && firstDamage.EffectValue[2] == 266,
+            "Content profile changes only the first-skill damage coefficient");
+        if (!legacyHong && !LocalStoryChapter.MaknaeStoryEnabled)
         {
             const GameServerCommand sweepCommand = GameServerCommand.GS_NORMAL_BATTLE_SKIP_REQUEST;
             var route = LocalStoryChapter.All.Where(stage => stage.StoryId is "hong" or "hong-forge")
@@ -122,6 +125,34 @@ internal static class StoryChapterRegression
             player.Stamina = 9999;
             await peer.Request<FailPacket>(Start, Enter(forgeStart), success: false);
             await peer.Request<FailPacket>(Start, Enter(route[2]), success: false);
+            var intro = new LocalRankCombatRequest { operation = LocalStoryChapter.ProgressOperation, storyIntroStage = (uint)route[0].Id };
+            var acknowledged = await peer.Request<LocalRankCombatReply>(GameServerCommand.GS_GET_RANK_BATTLE_RECORD_REQUEST, intro);
+            await peer.Request<FailPacket>(GameServerCommand.GS_GET_RANK_BATTLE_RECORD_REQUEST,
+                new LocalRankCombatRequest { operation = intro.operation, storyIntroStage = (uint)route[2].Id }, success: false);
+            var firstState = acknowledged.storyStages.Single(row => row.stage == intro.storyIntroStage);
+            var abandoned = await peer.Request<LocalStoryBattleStartOk>(Start, Enter(route[0]));
+            uint chargedStamina = player.Stamina;
+            var pending = await StoryState();
+            Check(pending.storyBattleStage == intro.storyIntroStage && pending.activeBattleStamp == abandoned.timeStamp &&
+                player.ActiveBattleStamp == abandoned.timeStamp, "Progress reads identify the abandoned attempt without clearing it");
+            var retreat = new LocalRankCombatRequest {
+                operation = LocalStoryChapter.RetreatOperation, storyBattleStage = intro.storyIntroStage, stamp = abandoned.timeStamp
+            };
+            var exited = await peer.Request<LocalRankCombatReply>(GameServerCommand.GS_GET_RANK_BATTLE_RECORD_REQUEST, retreat);
+            await peer.Request<LocalRankCombatReply>(GameServerCommand.GS_GET_RANK_BATTLE_RECORD_REQUEST, retreat);
+            Check(exited.stamp == abandoned.timeStamp && player.ActiveStage == null && player.ActiveBattleStamp == 0 &&
+                player.Stamina == chargedStamina && !player.StoryClears.Contains(intro.storyIntroStage),
+                "Explicit story retreat is idempotent and preserves the admission cost without awarding a clear");
+            await peer.Request<FailPacket>(End, Result(route[0], abandoned.timeStamp, true), success: false);
+            var lossStart = await peer.Request<LocalStoryBattleStartOk>(Start, Enter(route[0]));
+            await peer.Request<FailPacket>(GameServerCommand.GS_GET_RANK_BATTLE_RECORD_REQUEST, retreat, success: false);
+            Check(player.ActiveBattleStamp == lossStart.timeStamp && lossStart.timeStamp > abandoned.timeStamp,
+                "An earlier story retreat cannot cancel a newer attempt");
+            await peer.Request<GsNormalBattleEndConfirmOk>(End, Result(route[0], lossStart.timeStamp, false));
+            var watched = new PlayerStore(save, catalog).Find(player.Uid)!;
+            Check(firstState.introSeen && firstState.stars == 0 && !firstState.canSweep &&
+                watched.SeenStoryIntros.SetEquals(new[] { intro.storyIntroStage }),
+                "Viewed intro survives defeat and reload before the first clear, without unlocking rewards");
             Check(route.Length == 18 && bosses.Length == 5 && route.Select(stage => stage.TemplateId).Distinct().Count() >= 15,
                 "Hong routes contain eighteen encounters and five sweepable bosses");
             foreach (var stage in route)
@@ -147,6 +178,16 @@ internal static class StoryChapterRegression
                     Check(earlyRepeat.earnedItemList.Count == 0, "Repeat materials stay locked until the route finale");
                 }
             }
+            var finale = route.Single(stage => stage.Id == 8652);
+            var beforeLegacy = (await StoryState()).storyStages.Single(row => row.stage == (uint)finale.Id);
+            Check(beforeLegacy.canSweep && beforeLegacy.sweepsLeft == 3 && beforeLegacy.introSeen,
+                "The final boss offers three sweeps immediately after one manual victory");
+            player.StoryClears.Remove((uint)finale.Id);
+            runtime.Store.Save();
+            var legacyFinale = (await StoryState()).storyStages.Single(row => row.stage == (uint)finale.Id);
+            Check(legacyFinale.canSweep && legacyFinale.sweepsLeft == 3 && legacyFinale.introSeen &&
+                new PlayerStore(save, catalog).Find(player.Uid)!.StoryStars[(uint)finale.Id] > 0,
+                "An older save with only stars still unlocks final-boss sweeping and skips the intro");
             foreach (var boss in bosses)
             {
                 var sweep = new GsNormalBattleSkipRequest { stageId = (uint)boss.Id, skipCount = 2 };
@@ -166,11 +207,26 @@ internal static class StoryChapterRegression
             Check(reloaded.CardIds.Count(card => card == LocalHongCard.FirstCardId) == 1, "Reload retains one recruit");
             Check(routeBlanks.Select(item => (int)item.itemID).Order().SequenceEqual(LocalHongEquipment.Blanks.Order()),
                 "Every equipment blank comes from its assigned stage");
-            Console.WriteLine("HONG_PREVIEW_PASSED " + checks.Count);
+            Console.WriteLine("HONG_CONTENT_PACK_PASSED " + checks.Count);
             return;
         }
-        if (LocalStoryChapter.MaknaeActOnePreview)
+        if (LocalStoryChapter.MaknaeStoryEnabled)
         {
+            if (LocalAdventureChapter53.Enabled)
+            {
+                const BscTable.GAME_DIFFICULTY normal = BscTable.GAME_DIFFICULTY.DIFFICULTY_NORMAL;
+                var oldSave = new LocalPlayer { Level = 99, ClearStage = LocalAdventureChapter53.PreviousStage - 1 };
+                Check(!StageUnlock.CanEnter(catalog, oldSave, normal, LocalAdventureChapter53.FirstStage),
+                    "Finishing the original finale is required for White Birch Forest");
+                oldSave.ClearStage = LocalAdventureChapter53.PreviousStage;
+                Check(StageUnlock.CanEnter(catalog, oldSave, normal, LocalAdventureChapter53.FirstStage) &&
+                    !StageUnlock.CanEnter(catalog, oldSave, normal, LocalAdventureChapter53.FirstStage + 1),
+                    "An existing completed Chapter 52 save unlocks the first new stage only");
+                Check(catalog.MaxPveStage == LocalAdventureChapter53.LastStage &&
+                    !catalog.HardStages.ContainsKey(LocalAdventureChapter53.FirstStage) &&
+                    !catalog.LegendStages.ContainsKey(LocalAdventureChapter53.FirstStage),
+                    "White Birch Forest extends only Normal adventure");
+            }
             const GameServerCommand sweepCommand = GameServerCommand.GS_NORMAL_BATTLE_SKIP_REQUEST;
             GsNormalBattleSkipRequest SweepRequest(int stage, uint count) => new() { stageId = (uint)stage, skipCount = count };
             var route = LocalStoryChapter.All.Where(stage => stage.StoryId == "maknae").OrderBy(stage => stage.Id).ToArray();
@@ -235,8 +291,10 @@ internal static class StoryChapterRegression
             "SS excluded and S has a quarter of normal candidate weight");
 
         var entry = LocalCardRegistry.FindExtensionForCard(card.Id)!;
-        Check(LocalStoryChapter.All.Select(stage => stage.Id).Order().SequenceEqual(new[] { 8601, 8602, 8603, 8604 }.Concat(Enumerable.Range(8611, 9))) &&
-            catalog.StoryWaves.All(pair => pair.Value.SequenceEqual(catalog.WaveIds(BscTable.GAME_DIFFICULTY.DIFFICULTY_NORMAL,
+        Check(LocalStoryChapter.All.Where(stage => stage.Id < LocalStoryChapter.ExtremeFirstStage).Select(stage => stage.Id)
+            .Order().SequenceEqual(new[] { 8601, 8602, 8603, 8604 }.Concat(Enumerable.Range(8611, 9))) &&
+            catalog.StoryWaves.Where(pair => LocalStoryChapter.Find(pair.Key).Encounters.Length == 0)
+                .All(pair => pair.Value.SequenceEqual(catalog.WaveIds(BscTable.GAME_DIFFICULTY.DIFFICULTY_NORMAL,
                 (uint)LocalStoryChapter.Find(pair.Key).TemplateId))) &&
             catalog.StoryForgeSources.Count == 4, "Shared story catalog preserves stage IDs, fixed native waves and forge sources");
         LocalStoryChapter Example(int id, int previous) => new()
@@ -291,16 +349,26 @@ internal static class StoryChapterRegression
             var query = new GsGetIngameShopSellingListRequest();
             query.shopId.AddRange(new[] { shop, FullShopCatalog.QueryMarker });
             query.shopId.AddRange(previewIds);
-            var list = await peer.Request<GsGetIngameShopSellingListOk>(GameServerCommand.GS_GET_INGAME_SHOP_SELLING_LIST_REQUEST, query);
-            Check(list.shopSetDataList.Single().goodsList.Select(row => row.packageId).SequenceEqual(previewIds),
-                $"Shop {shop} returns the registered display entries");
+            bool modEnabled = LocalContentPackages.LocalToolsEnabled;
+            if (modEnabled)
+            {
+                var list = await peer.Request<GsGetIngameShopSellingListOk>(GameServerCommand.GS_GET_INGAME_SHOP_SELLING_LIST_REQUEST, query);
+                Check(list.shopSetDataList.Single().goodsList.Select(row => row.packageId).SequenceEqual(previewIds),
+                    $"Shop {shop} returns the registered display entries");
+            }
+            else
+            {
+                var failure = await peer.Request<FailPacket>(GameServerCommand.GS_GET_INGAME_SHOP_SELLING_LIST_REQUEST, query, success: false);
+                Check(failure.errorCode == (uint)ServerErrorCode.ERROR_INVALID_ID, $"Shop {shop} is disabled in public mode");
+            }
             string State() => JsonSerializer.Serialize(new { player.Gold, player.CashPoint, player.Inventory, player.CardIds });
             string before = State();
             for (int slot = 0; slot < previewIds.Length; slot++)
             {
                 var buy = new LocalShopBuyRequest { shopId = shop, packageId = previewIds[slot], SlotIndex = (uint)slot };
                 var failure = await peer.Request<FailPacket>(GameServerCommand.GS_BUY_INGAME_SHOP_GOODS_REQUEST, buy, success: false);
-                Check(failure.errorCode == (uint)ServerErrorCode.ERROR_INVALID_BUY_PRODUCT_INFO && State() == before,
+                var expected = modEnabled ? ServerErrorCode.ERROR_INVALID_BUY_PRODUCT_INFO : ServerErrorCode.ERROR_INVALID_ID;
+                Check(failure.errorCode == (uint)expected && State() == before,
                     $"Shop {shop} cannot purchase story entry {slot}");
             }
         }

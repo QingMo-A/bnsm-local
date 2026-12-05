@@ -59,9 +59,12 @@ public final class SharedWorkspace {
         }
     }
     private static JSONObject json(File file)throws Exception{return new JSONObject(new String(read(file,64*1024*1024),StandardCharsets.UTF_8));}
-    private static void atomic(File file,String text)throws Exception {
+    static void atomic(File file,String text)throws Exception {
+        atomic(file,text.getBytes(StandardCharsets.UTF_8));
+    }
+    static void atomic(File file,byte[] bytes)throws Exception {
         mkdir(file.getParentFile());File temp=new File(file.getParentFile(),file.getName()+"."+id()+".tmp");
-        try {try(FileOutputStream out=new FileOutputStream(temp)){out.write(text.getBytes(StandardCharsets.UTF_8));out.getFD().sync();}
+        try {try(FileOutputStream out=new FileOutputStream(temp)){out.write(bytes);out.getFD().sync();}
             Files.move(temp.toPath(),file.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
         }finally{temp.delete();}
     }
@@ -76,6 +79,15 @@ public final class SharedWorkspace {
     }
     private void select(String id)throws Exception {atomic(new File(root,"workspace.json"),new JSONObject().put("FormatVersion",1).put("ActiveProfileId",id).toString(2));}
     private static long bytes(File saves){long total=0;for(String name:DATA)total+=new File(saves,name).length();return total;}
+    public JSONObject mods(String action,String id,File source)throws Exception {
+        File state=new File(files,"EmbeddedServer/mods.json");
+        try(Lease ignored=action.equals("mods")?acquireLock():acquire()){
+            return ContentMods.execute(state,action,id,source,false);
+        } catch(BusyException error){
+            if(action.equals("mods"))return ContentMods.execute(state,action,id,source,true);
+            throw error;
+        }
+    }
     public JSONObject list()throws Exception {
         try(Lease ignored=acquire()){return list(false);}
         catch(BusyException error){return list(true);}

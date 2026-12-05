@@ -7,18 +7,26 @@ using USER_PACKET;
 
 internal static class LocalStoryMenu
 {
-    internal static bool Enabled => LocalStoryChapter.MaknaeActOnePreview || LocalStoryChapter.HongPreview;
+    internal static bool Enabled => LocalStoryChapter.Hong != null;
     internal const string ClosedMessage = "江湖篇章暂未开放。";
 
     internal static bool IsBlockedStage(uint stageId) =>
-        !Enabled && LocalMode.Enabled && stageId <= int.MaxValue && LocalStoryChapter.Find((int)stageId) != null;
+        LocalMode.Enabled && stageId <= int.MaxValue && LocalStoryChapter.Find((int)stageId) is LocalStoryChapter stage &&
+        !LocalStoryChapter.IsVisible(stage);
 
     internal static bool IsPreviewOffer(int packageId) =>
         LocalStoryChapter.IsMaknaeOffer(packageId) || LocalCardRegistry.FindMarketPreview(packageId) != null;
 
-    internal static bool RequireOpen()
+    internal static bool RequireOpen() => RequireVisible(Enabled);
+
+    internal static bool RequireStage(uint stageId) => RequireVisible(!IsBlockedStage(stageId));
+
+    internal static bool OfferVisible(int packageId) => LocalStoryChapter.IsMaknaeOffer(packageId)
+        ? LocalStoryChapter.MaknaeStoryEnabled && Enabled : Enabled;
+
+    private static bool RequireVisible(bool visible)
     {
-        if (Enabled) return true;
+        if (visible) return true;
         NoticeDialog.DoModal(ClosedMessage, null, true, false, "江湖篇章", true);
         return false;
     }
@@ -32,32 +40,68 @@ internal static class LocalStoryMenu
     }
 
     private static readonly Dictionary<int, LocalStoryStageProgress> progress = new Dictionary<int, LocalStoryStageProgress>();
+    internal static LocalFivefoldInfo FivefoldInfo { get; private set; }
     private static int returnStage;
     private static int previewAfterDialogue;
 
     internal static LocalStoryStageProgress Progress(int stage) => progress.TryGetValue(stage, out var value) ? value : null;
 
-    internal static void Refresh(Action ready)
+    internal static void Refresh(Action ready, Action failed = null) => ReadProgress(0, ready, failed: failed);
+
+    private static void ReadProgress(uint viewedIntro, Action ready, bool recoverAbandoned = true, Action failed = null)
     {
         if (!RequireOpen()) return;
-        MonoSingleton<ClientUpdate>.Instance.DoLocalRank(new LocalRankCombatRequest { operation = LocalStoryChapter.ProgressOperation },
+        MonoSingleton<ClientUpdate>.Instance.DoLocalRank(new LocalRankCombatRequest
+            { operation = LocalStoryChapter.ProgressOperation, storyIntroStage = viewedIntro },
             reply =>
             {
                 if (reply.operation != LocalStoryChapter.ProgressOperation)
                 {
                     NoticeDialog.DoModal("请同步更新本地服务端，再打开江湖篇章。", null, true, false, "江湖篇章", true);
+                    failed?.Invoke();
                     return;
                 }
                 progress.Clear();
+                FivefoldInfo = reply.fivefold;
                 foreach (var row in reply.storyStages) progress[(int)row.stage] = row;
-                ready();
-            }, (code, value, extra) => NoticeDialog.DoModal(code, value, extra));
+                if (recoverAbandoned && viewedIntro == 0 && ready != null && reply.storyBattleStage != 0 &&
+                    reply.activeBattleStamp != 0 && MainController.GetGameSceneController()?.gameSceneType == GAME_SCENE_TYPE.GAME_SCENE_TOWN)
+                {
+                    Retreat(reply.storyBattleStage, reply.activeBattleStamp, () => ReadProgress(0, ready, false, failed),
+                        (code, value, extra) => { NoticeDialog.DoModal(code, value, extra); failed?.Invoke(); });
+                    return;
+                }
+                ready?.Invoke();
+            }, (code, value, extra) =>
+            {
+                if (viewedIntro == 0) NoticeDialog.DoModal(code, value, extra);
+                failed?.Invoke();
+            });
+    }
+
+    internal static void Retreat(uint stage, ulong stamp, Action done, Action<ServerErrorCode, uint, ulong> failed)
+    {
+        MonoSingleton<ClientUpdate>.Instance.DoLocalRank(new LocalRankCombatRequest {
+            operation = LocalStoryChapter.RetreatOperation, storyBattleStage = stage, stamp = stamp
+        }, reply =>
+        {
+            if (reply.operation == LocalStoryChapter.RetreatOperation && reply.stamp == stamp) done();
+            else failed(ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS, 0, 0);
+        }, failed);
+    }
+
+    internal static void IntroFinished(int stage)
+    {
+        var row = Progress(stage);
+        if (row == null || row.introSeen || row.stars > 0) return;
+        row.introSeen = true;
+        ReadProgress((uint)stage, null);
     }
 
     internal static void Open() => Refresh(() =>
     {
-        bool hong = LocalStoryChapter.HongPreview && (!LocalStoryChapter.MaknaeActOnePreview ||
-            Environment.GetEnvironmentVariable("BNSM_STORY_PREVIEW_FOCUS") == "hong");
+        bool hong = !LocalStoryChapter.MaknaeStoryEnabled ||
+            Environment.GetEnvironmentVariable("BNSM_STORY_PREVIEW_FOCUS") != "maknae";
         string story = hong ? "hong" : "maknae";
         var focus = LocalStoryChapter.All.OrderBy(stage => stage.Id)
             .FirstOrDefault(stage => stage.StoryId == story &&
@@ -66,7 +110,50 @@ internal static class LocalStoryMenu
         LocalStoryMap.Open("Character", focus);
     });
 
-    private static void ShowStages(LocalStoryChapter chapter) => LocalStoryMap.Open(chapter.Line, chapter);
+    private static void ShowStages(LocalStoryChapter chapter)
+    {
+        if (chapter.Exhibition) BscEventMissionPopup.ReopenFivefoldChallenge(chapter.Id);
+        else if (chapter.Trial) OpenBounty();
+        else LocalStoryMap.Open(chapter.Line, chapter);
+    }
+
+    internal static void OpenBounty()
+    {
+        if (!RequireOpen()) return;
+        var player = MonoSingleton<MainClient>.Instance.Player;
+        if (player.NameCard.commonInfo.level < 20)
+        {
+            NoticeDialog.DoModal("玩家达到 20 级后开放江湖悬赏簿。", null, true, false, "江湖悬赏簿", true);
+            return;
+        }
+        Refresh(() =>
+        {
+            LocalStoryMap.Open("Character", LocalStoryChapter.Find(LocalStoryChapter.ExtremeFirstStage));
+            Dialog.GetDialog<LocalStoryMap>(DialogManager.SpaceCurrent)?.OpenBountyBoard();
+        });
+    }
+
+    internal static void StartTrialLoan(LocalStoryChapter stage, Action failed)
+    {
+        if (!stage.Trial || !RequireStage((uint)stage.Id)) { failed(); return; }
+        MonoSingleton<ClientUpdate>.Instance.DoNormalBattleStart(0, stage.Id, GAME_DIFFICULTY.DIFFICULTY_NORMAL,
+            (USER_DECK_INDEX_TYPE)LocalStoryChapter.LoanDeck, (id, difficulty, reply) =>
+            {
+                if (reply.storyLoanCards.Count != BSC_DEFINE.DECK_CARD_MAX)
+                {
+                    Retreat((uint)id, reply.timeStamp, failed, (_, __, ___) => failed());
+                    NoticeDialog.DoModal("试炼阵容读取失败，请更新服务端。", null, true, false, stage.Title, true);
+                    return;
+                }
+                LocalStoryMap.CloseForBattlePreview();
+                MonoSingleton<BattleStartController>.Instance.StartBattleEpisode(false, id, difficulty,
+                    USER_SIDE_DECK_INDEX_TYPE.USER_SIDE_DECK_NONE, null, reply);
+            }, (code, value, extra) =>
+            {
+                failed();
+                NoticeDialog.DoModal(code, value, extra);
+            });
+    }
 
     internal static string LockReason(LocalStoryChapter stage)
     {
@@ -79,7 +166,11 @@ internal static class LocalStoryMenu
         return prior == null ? "关卡暂不可用，请返回江湖篇章刷新进度。" : "请先通关「" + prior.Title + "」。";
     }
 
-    internal static void ShowMaknaeAcquisition() => Refresh(() => ShowStages(LocalStoryChapter.Find(LocalStoryChapter.MaknaeFirstStage)));
+    internal static void ShowMaknaeAcquisition()
+    {
+        if (!RequireVisible(LocalStoryChapter.MaknaeStoryEnabled && Enabled)) return;
+        Refresh(() => ShowStages(LocalStoryChapter.Find(LocalStoryChapter.MaknaeFirstStage)));
+    }
 
     internal static void ReturnFromBattle(int stage)
     {
@@ -119,7 +210,7 @@ internal static class LocalStoryMenu
 
     internal static void OpenChapter(LocalStoryChapter chapter)
     {
-        if (!RequireOpen()) return;
+        if (!RequireVisible(LocalStoryChapter.IsVisible(chapter))) return;
         var player = MonoSingleton<MainClient>.Instance.Player;
         if (player.NameCard.commonInfo.level < chapter.Level)
         {
@@ -132,7 +223,8 @@ internal static class LocalStoryMenu
                 null, true, false, chapter.Title, true);
             return;
         }
-        if (chapter.BattleOnly)
+        var state = Progress(chapter.Id);
+        if (chapter.BattleOnly || state?.introSeen == true || state?.stars > 0)
         {
             Preview(chapter);
             return;
@@ -149,13 +241,17 @@ internal static class LocalStoryMenu
 
     private static void ShowScene(LocalStoryChapter chapter)
     {
-        NoticeDialog.DoModal(chapter.Scene, "前往副本", () => Preview(chapter),
+        NoticeDialog.DoModal(chapter.Scene, "前往副本", () =>
+        {
+            IntroFinished(chapter.Id);
+            Preview(chapter);
+        },
             "返回", () => OpenChapter(chapter), true, () => ShowStages(chapter), chapter.Title, true);
     }
 
     internal static void Preview(LocalStoryChapter chapter)
     {
-        if (!RequireOpen()) return;
+        if (!RequireVisible(LocalStoryChapter.IsVisible(chapter))) return;
         LocalStoryMap.CloseForBattlePreview();
         const GAME_DIFFICULTY difficulty = GAME_DIFFICULTY.DIFFICULTY_NORMAL;
         var stage = Singleton<DataTable>.Instance.GetBattleStageLink(chapter.Id, difficulty);

@@ -1,8 +1,9 @@
-import datetime,hashlib,json,pathlib,subprocess,sys,time
+import datetime,hashlib,json,os,pathlib,subprocess,sys,time
 root=pathlib.Path('I:/BnsmModernWork');mode=sys.argv[1] if len(sys.argv)>1 else 'rank'
+death_check='--death-check' in sys.argv
 folder=root/'Verification'/('manual-pvp-native-'+mode+'-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S'));folder.mkdir()
 log=open(folder/'fixture.log','w',encoding='utf-8');client=None
-fixture=subprocess.Popen(['dotnet',str(root/'Verification/BotWorldTests/bin/Release/net10.0/Bnsm.LocalServer.dll'),'--manual-pvp-fixture',str(folder)],stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
+fixture=subprocess.Popen(['dotnet',str(root/'Verification/BotWorldTests/bin/Release/net10.0/Bnsm.LocalServer.dll'),'--manual-pvp-fixture',str(folder)],stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW,env=dict(os.environ,BNSM_PVP_DEATH_FIXTURE='1' if death_check else '0'))
 try:
     until=time.monotonic()+60
     while not (folder/'endpoints.json').exists():
@@ -11,6 +12,7 @@ try:
     endpoint=json.loads((folder/'endpoints.json').read_text())
     args=[str(root/'Builds/.staging/Windows/UnityRebuilt/WindowsBuild-Latest/BnsmLocal.exe'),'-bnsm-probe','-bnsm-autoconnect','-bnsm-manual-pvp-test','-bnsm-manual-pvp-output='+str(folder),'-bnsm-test-directory-port='+str(endpoint['directoryPort']),'-screen-fullscreen','0','-screen-width','1920','-screen-height','1080','-logFile',str(folder/'client.log')]
     if mode=='balance':args+=['-bnsm-manual-pvp-balance']
+    if death_check:args+=['-bnsm-manual-pvp-death-check']
     client=subprocess.Popen(args,creationflags=subprocess.CREATE_NO_WINDOW);until=time.monotonic()+300
     while not (folder/'manual-pvp-native.json').exists():
         if (folder/'errors.jsonl').exists() and (folder/'errors.jsonl').stat().st_size:raise RuntimeError('Native exception '+str(folder))

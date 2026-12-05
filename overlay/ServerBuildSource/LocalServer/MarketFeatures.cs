@@ -108,6 +108,7 @@ internal sealed partial class ProtocolRouter
     private Reply BuyMarket(LocalPlayer p,LocalShopBuyRequest buy,Func<object?,Reply> ok,Func<string,ServerErrorCode,Reply> fail)
     {
         Reply Bad(string why,ServerErrorCode code=ServerErrorCode.ERROR_INVALID_ID)=>fail(why,code);
+        if(BossMarket(buy.shopId)&&!LocalContentPackages.LocalToolsEnabled)return Bad("大佬商店模组未启用");
         if(buy.shopId==5)return GuildBuy(p,buy,ok,fail);
         if(buy.buyCount is 0 or >999 || (buy.shopId is not (1 or 2 or 3 or 4)&&!BossMarket(buy.shopId)))return Bad("invalid market or quantity");
         if(!BossMarket(buy.shopId)&&p.Level<catalog.ContentValue(MarketOpening(buy.shopId)))return Bad("original shop opening level",ServerErrorCode.ERROR_INVALID_USER_LEVEL);

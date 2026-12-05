@@ -1,0 +1,19 @@
+<Project>
+  <ItemGroup>
+    <EmbeddedResource Condition="'$(BnsmReleaseContentDirectory)' == ''" Include="$(MSBuildThisFileDirectory)../Project/Assets/Resources/LocalContent/Hong.json" LogicalName="LocalContent/Hong.json" />
+    <EmbeddedResource Condition="'$(BnsmReleaseContentDirectory)' == ''" Include="$(MSBuildThisFileDirectory)../Project/Assets/Resources/LocalContent/Profile.json" LogicalName="LocalContent/Profile.json" />
+    <EmbeddedResource Condition="'$(BnsmReleaseContentDirectory)' != ''" Include="$(BnsmReleaseContentDirectory)/LocalContent/Hong.json" LogicalName="LocalContent/Hong.json" />
+    <EmbeddedResource Condition="'$(BnsmReleaseContentDirectory)' != ''" Include="$(BnsmReleaseContentDirectory)/LocalContent/Profile.json" LogicalName="LocalContent/Profile.json" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Project/Assets/Scripts/Assembly-CSharp/LocalContentPackages.cs" Link="Cards/LocalContentPackages.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Project/Assets/Scripts/Assembly-CSharp/LocalDataMods.cs" Link="Cards/LocalDataMods.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Project/Assets/Scripts/Assembly-CSharp/LocalFivefoldTrials.cs" Link="Activities/LocalFivefoldTrials.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Project/Assets/Scripts/Assembly-CSharp/LocalWaterNoteActivity.cs" Link="Activities/LocalWaterNoteActivity.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Project/Assets/Scripts/Assembly-CSharp/LocalWaterNoteFestival.cs" Link="Activities/LocalWaterNoteFestival.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Project/Assets/Scripts/Assembly-CSharp/LocalRechargeActivity.cs" Link="Activities/LocalRechargeActivity.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Project/Assets/Scripts/Assembly-CSharp/LocalModCardRules.cs" Link="Cards/LocalModCardRules.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Project/Assets/Scripts/Assembly-CSharp/LocalContentHandshake.cs" Link="Cards/LocalContentHandshake.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Project/Assets/Scripts/Assembly-CSharp/LocalQinSkin.cs" Link="Cards/LocalQinSkin.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Project/Assets/Scripts/Assembly-CSharp/LocalCosmeticSkins.cs" Link="Cards/LocalCosmeticSkins.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../Project/Assets/Scripts/Assembly-CSharp/LocalEquipmentForge.cs" Link="Equipment/LocalEquipmentForge.cs" />
+  </ItemGroup>
+</Project>

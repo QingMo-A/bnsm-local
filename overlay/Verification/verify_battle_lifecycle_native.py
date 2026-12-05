@@ -21,7 +21,10 @@ try:
     player=json.loads((folder/'saves/players.json').read_text(encoding='utf-8-sig'))[0]
     result['persistedRetreats']=player['Raids']['Used']['4']==3 and player['ActiveStage'] is None and player['Raids']['ActiveMode']==0
     result['persistedReserveVictory']=player['Wander']['Spot']==2 and len(player['Wander']['Cards'])>=2
-    result['passed'] &= result['persistedRetreats'] and result['persistedReserveVictory']
+    resource=player['Resources']
+    result['persistedResourceRetreats']=sum(resource['Used'].values())==2 and resource['ActiveStamp']==0 and not resource['Cards'] and not resource['Cleared']
+    result['noDuplicateAdventureSettlement']='GS_NORMAL_BATTLE_END_CONFIRM_FAIL' not in (folder/'fixture.log').read_bytes().decode('utf-8',errors='replace')
+    result['passed'] &= all(result[key] for key in ['persistedRetreats','persistedReserveVictory','persistedResourceRetreats','noDuplicateAdventureSettlement'])
     (root/('Verification/battle-lifecycle-native-latest.json')).write_text(json.dumps(result,indent=2),encoding='utf-8');print(json.dumps(result,ensure_ascii=False),flush=True)
     if not result['passed'] or client.returncode:raise RuntimeError('Native competitive failed '+str(folder))
 finally:

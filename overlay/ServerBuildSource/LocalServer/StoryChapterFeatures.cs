@@ -5,14 +5,18 @@ internal sealed partial class ProtocolRouter
     private bool HasStoryHero(LocalPlayer player, int ancestor) =>
         catalog.Cards.Any(card => card.EvolveFirstAncestor == ancestor && player.CardIds.Contains((uint)card.Id));
 
+    private static bool StoryCleared(LocalPlayer player, int stageId) =>
+        player.StoryClears.Contains((uint)stageId) || player.StoryStars.GetValueOrDefault((uint)stageId) > 0;
+
+    private static bool StoryPrerequisiteMet(LocalPlayer player, LocalStoryChapter stage) =>
+        stage.PreviousStage == 0 || StoryCleared(player, stage.Id) || StoryCleared(player, stage.PreviousStage);
+
     private bool StoryUnlocked(LocalPlayer player, LocalStoryChapter stage) =>
-        player.Level >= stage.Level &&
-        (stage.PreviousStage == 0 || player.StoryClears.Contains((uint)stage.PreviousStage)) &&
+        player.Level >= stage.Level && StoryPrerequisiteMet(player, stage) &&
         (stage.RequiredHero == 0 || HasStoryHero(player, stage.RequiredHero));
 
     private static bool StorySweepUnlocked(LocalPlayer player, LocalStoryChapter stage) =>
-        stage.DailySweeps > 0 && player.StoryClears.Contains((uint)stage.Id) &&
-        player.StoryClears.Contains((uint)stage.SweepAfterStage);
+        stage.DailySweeps > 0 && StoryCleared(player, stage.Id) && StoryCleared(player, stage.SweepAfterStage);
 
     private static uint StorySweepsLeft(LocalPlayer player, LocalStoryChapter stage, ulong day)
     {
@@ -32,19 +36,58 @@ internal sealed partial class ProtocolRouter
 
     private LocalRankCombatReply StoryProgress(LocalPlayer player)
     {
-        var reply = new LocalRankCombatReply { operation = LocalStoryChapter.ProgressOperation };
+        var reply = new LocalRankCombatReply { operation = LocalStoryChapter.ProgressOperation, fivefold = FivefoldInfo(player) };
+        if (HasActiveStory(player))
+        {
+            reply.storyBattleStage = player.ActiveStage.GetValueOrDefault();
+            reply.activeBattleStamp = player.ActiveBattleStamp;
+        }
         ulong day = TowerDay(Now);
         foreach (var stage in LocalStoryChapter.All)
         {
             uint id = (uint)stage.Id;
             bool unlocked = StoryUnlocked(player, stage);
+            bool cleared = StoryCleared(player, stage.Id);
             reply.storyStages.Add(new LocalStoryStageProgress {
-                stage = id, stars = player.StoryStars.GetValueOrDefault(id, player.StoryClears.Contains(id) ? (byte)1 : (byte)0),
+                stage = id, stars = Math.Max(player.StoryStars.GetValueOrDefault(id), cleared ? 1u : 0u),
+                introSeen = cleared || player.SeenStoryIntros.Contains(id),
                 unlocked = unlocked, canSweep = unlocked && StorySweepUnlocked(player, stage),
                 sweepsLeft = StorySweepsLeft(player, stage, day)
             });
         }
         return reply;
+    }
+
+    private static bool HasActiveStory(LocalPlayer player) =>
+        player.ActiveStage is uint stage && stage <= int.MaxValue && LocalStoryChapter.Find((int)stage) != null &&
+        player.ActiveBattleStamp != 0 && !player.ActiveDungeon && player.ActiveDifficulty == StoryDifficulty &&
+        player.Competitive.ActiveMode == 0 && player.Raids.ActiveStamp == 0 &&
+        player.ChallengeTower.ActiveStamp == 0 && player.Board.ActiveStamp == 0 && player.Resources.ActiveStamp == 0;
+
+    private Reply RetreatStory(LocalPlayer player, LocalRankCombatRequest request, Func<object?, Reply> ok,
+        Func<string, ServerErrorCode, Reply> fail)
+    {
+        uint stage = request.storyBattleStage;
+        ulong stamp = request.stamp;
+        if (stamp == 0 || stage > int.MaxValue || LocalStoryChapter.Find((int)stage) == null)
+            return fail("江湖篇章退场参数无效", ServerErrorCode.ERROR_INVALID_NORMAL_BATTLE_STAGE);
+        if (HasActiveStory(player) && LocalBattleAttempts.Matches(player, stage, stamp))
+        {
+            player.LastBattleStamp = Math.Max(player.LastBattleStamp, stamp);
+            LocalBattleAttempts.Clear(player);
+            store.Save();
+        }
+        else if (player.ActiveStage != null || player.ActiveBattleStamp != 0 || stamp > player.LastBattleStamp)
+            return fail("这场江湖战斗已变更，请刷新进度", ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
+        return ok(new LocalRankCombatReply { operation = LocalStoryChapter.RetreatOperation, stamp = stamp });
+    }
+
+    private bool AcknowledgeStoryIntro(LocalPlayer player, uint id)
+    {
+        if (id > int.MaxValue || LocalStoryChapter.Find((int)id) is not LocalStoryChapter stage ||
+            stage.BattleOnly || !StoryUnlocked(player, stage)) return false;
+        if (!StoryCleared(player, stage.Id) && player.SeenStoryIntros.Add(id)) store.Save();
+        return true;
     }
 
     private Reply SweepStory(LocalPlayer player, GsNormalBattleSkipRequest request, LocalStoryChapter stage,
@@ -103,27 +146,33 @@ internal sealed partial class ProtocolRouter
     private Reply StartStory(LocalPlayer player, GsNormalBattleStartRequest request, LocalStoryChapter chapter,
         Func<object?, Reply> ok, Func<string, ServerErrorCode, Reply> fail)
     {
-        if (request.dungeonFlag != 0 || request.difficulty != StoryDifficulty)
+        if (request.dungeonFlag != 0 || request.difficulty != StoryDifficulty ||
+            request.deckid == LocalStoryChapter.LoanDeck && !chapter.Trial)
             return fail("story chapters use normal battle mode", ServerErrorCode.ERROR_INVALID_NORMAL_BATTLE_STAGE);
         if (player.Level < chapter.Level)
             return fail("story chapter level requirement", ServerErrorCode.ERROR_INVALID_USER_LEVEL);
-        if (chapter.PreviousStage != 0 && !player.StoryClears.Contains((uint)chapter.PreviousStage))
+        if (!StoryPrerequisiteMet(player, chapter))
             return fail("先完成「" + LocalStoryChapter.Find(chapter.PreviousStage).Title + "」", ServerErrorCode.ERROR_NOT_CLEARED_REQUIRE_STAGE);
         if (chapter.RequiredHero != 0 && !HasStoryHero(player, chapter.RequiredHero))
             return fail("先解锁" + chapter.RequiredHeroName + "才能进入这条支线", ServerErrorCode.ERROR_INVALID_CARD);
-        if (player.ActiveStage != null || player.Competitive.ActiveMode != 0)
+        if (player.ActiveStage != null || player.ActiveBattleStamp != 0 || player.Competitive.ActiveMode != 0)
             return fail("finish the active battle before entering the story", ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
-        var deck = DeckSlots(player, request.deckid == 0 ? 1u : request.deckid).Where(sequence => sequence != 0).ToArray();
-        if (deck.Length is < 1 or > 5 || deck.Distinct().Count() != deck.Length || deck.Any(sequence => !Owns(player, sequence)))
+        bool loan = request.deckid == LocalStoryChapter.LoanDeck;
+        var deck = loan ? Array.Empty<ulong>() :
+            DeckSlots(player, request.deckid == 0 ? 1u : request.deckid).Where(sequence => sequence != 0).ToArray();
+        if (!loan && (deck.Length is < 1 or > 5 || deck.Distinct().Count() != deck.Length || deck.Any(sequence => !Owns(player, sequence))))
             return fail("story requires a valid owned deck", ServerErrorCode.ERROR_INVALID_CARD);
         if (deck.Any(sequence => InTraining(player, sequence)))
             return fail("remove training cards from the story deck", ServerErrorCode.ERROR_CARD_IN_TRAINING);
         var source = catalog.Stages[(uint)chapter.TemplateId];
         var waves = catalog.StoryWaves[chapter.Id];
-        uint cost = (uint)Math.Max(0, source.ConsumeStamina);
+        uint cost = chapter.Trial || chapter.Exhibition ? 0 : (uint)Math.Max(0, source.ConsumeStamina);
         if (player.Stamina < cost) return fail("not enough stamina for story chapter", ServerErrorCode.ERROR_NOT_ENOUGH_STAMINA);
+        var trial = LocalFivefoldTrials.Find(chapter.Id);
+        var exhibition = trial == null ? null : QingMoExhibition(trial.Stage);
+        var finalExhibition = trial != null && chapter.Id == trial.HardStage ? QingMoExhibition(trial.HardStage) : null;
 
-        if (player.Stamina >= catalog.StaminaMax(player.Level)) player.StaminaStamp = Now;
+        if (cost > 0 && player.Stamina >= catalog.StaminaMax(player.Level)) player.StaminaStamp = Now;
         player.Stamina -= cost;
         ulong stamp = NextLocalBattleStamp(player);
         LocalBattleAttempts.Bind(player, (uint)chapter.Id, stamp);
@@ -136,8 +185,10 @@ internal sealed partial class ProtocolRouter
         });
         var response = new LocalStoryBattleStartOk {
             stamina = player.Stamina, staminaStamp = player.StaminaStamp, timeStamp = stamp,
-            storyEnemyLevelDelta = chapter.EnemyLevelDelta((int)strength.Average())
+            storyEnemyLevelDelta = loan ? 0 : chapter.EnemyLevelDelta((int)strength.Average()),
+            exhibitionEnemy = exhibition, exhibitionFinalEnemy = finalExhibition
         };
+        if (loan) response.storyLoanCards.AddRange(chapter.TrialLoanCards.Select(card => (uint)card));
         response.waveProbIdList.AddRange(waves);
         store.Save();
         return ok(response);
@@ -160,7 +211,7 @@ internal sealed partial class ProtocolRouter
         byte stars = won ? (byte)(3 - Math.Min(2u, request.cardDieCount)) : (byte)0;
         byte previousStars = player.StoryStars.GetValueOrDefault((uint)chapter.Id);
         var grant = new ShopGrant();
-        bool replay = player.StoryClears.Contains((uint)chapter.Id);
+        bool replay = StoryCleared(player, chapter.Id);
         var reward = replay ? chapter.ReplayReward : chapter.FirstReward;
         bool alreadyRecruited = reward.Card != 0 && HasStoryHero(player, reward.Card);
         if (alreadyRecruited && reward.Items.Length == 0)
@@ -169,10 +220,13 @@ internal sealed partial class ProtocolRouter
         bool usesRepeatQuota = replay && chapter.ShareRepeatRewardLimit;
         bool claimReward = won && reward != null &&
             (!usesRepeatQuota || StorySweepUnlocked(player, chapter) && StorySweepsLeft(player, chapter, day) > 0) &&
-            (string.IsNullOrEmpty(reward.ClaimKey) || !player.Activities.PermanentClaims.Contains(reward.ClaimKey));
+            (string.IsNullOrEmpty(reward.ClaimKey) || !player.Activities.PermanentClaims.Contains(reward.ClaimKey)) &&
+            !(reward.ClaimKey == "bounty/extremeForge" && StoryCleared(player, LocalStoryChapter.Weapon.Id));
         if (won)
         {
-            grant.Gold = (uint)Math.Max(0, catalog.Stages[(uint)chapter.TemplateId].Gold);
+            grant.Gold = chapter.Trial || chapter.Exhibition ? 0 : (uint)Math.Max(0, catalog.Stages[(uint)chapter.TemplateId].Gold);
+            if (chapter.Exhibition && !PlanFivefoldReward(player, chapter.Id, grant))
+                return fail("试炼奖励库存已满，请整理后重试结算", ServerErrorCode.ERROR_OVER_MAX_COUNT);
             if (claimReward && reward != null && !PlanStoryReward(reward, grant,
                     ClaimedLegacyHongForge(player, chapter), alreadyRecruited) ||
                 stars == 3 && previousStars < 3 && !PlanStoryReward(chapter.ThreeStarReward, grant))
@@ -187,8 +241,11 @@ internal sealed partial class ProtocolRouter
         {
             if (claimReward && usesRepeatQuota) UseStoryRepeatRewards(player, (uint)chapter.Id, day, 1);
             player.StoryClears.Add((uint)chapter.Id);
+            player.SeenStoryIntros.Remove((uint)chapter.Id);
             player.StoryStars[(uint)chapter.Id] = Math.Max(previousStars, stars);
-            RecordObjective(player, BscTable.CHECK_TYPE.MCT_CLEAR_PVE);
+            if (chapter.Trial) player.Activities.Bounty.Clears.Add(chapter.Id);
+            else if (chapter.Exhibition) CommitFivefoldReward(player, chapter.Id);
+            else if (!chapter.Exhibition) RecordObjective(player, BscTable.CHECK_TYPE.MCT_CLEAR_PVE);
         }
         if (claimReward && reward != null && !string.IsNullOrEmpty(reward.ClaimKey)) player.Activities.PermanentClaims.Add(reward.ClaimKey);
         LocalBattleAttempts.Clear(player);

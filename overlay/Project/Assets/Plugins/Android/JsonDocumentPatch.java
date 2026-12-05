@@ -7,6 +7,7 @@ import org.json.JSONTokener;
 public final class JsonDocumentPatch {
     private final String text;
     private int at;
+    private boolean uniqueKeys;
     private JsonDocumentPatch(String text){this.text=text;}
     private IOException invalid(){return new IOException("人机存档 JSON 结构无效，原文件未修改");}
     private void ws(){while(at<text.length()&&" \r\n\t".indexOf(text.charAt(at))>=0)at++;}
@@ -49,7 +50,11 @@ public final class JsonDocumentPatch {
         if(c=='"'){scanString();return;}
         if(c=='{'){
             at++;if(take('}'))return;
-            do{scanString();need(':');value(depth+1);}while(take(','));need('}');return;
+            if(uniqueKeys){
+                java.util.HashSet<String> keys=new java.util.HashSet<>();
+                do{if(!keys.add(string()))throw invalid();need(':');value(depth+1);}while(take(','));
+            }else do{scanString();need(':');value(depth+1);}while(take(','));
+            need('}');return;
         }
         if(c=='['){at++;if(take(']'))return;do{value(depth+1);}while(take(','));need(']');return;}
         if(text.startsWith("true",at)){at+=4;return;}
@@ -60,6 +65,10 @@ public final class JsonDocumentPatch {
     private void end()throws IOException {ws();if(at!=text.length())throw invalid();}
     public static void validate(String document)throws Exception {
         JsonDocumentPatch input=new JsonDocumentPatch(document);input.value(0);input.end();
+    }
+    static void validateUnique(String document)throws Exception {
+        JsonDocumentPatch input=new JsonDocumentPatch(document);
+        input.uniqueKeys=true;input.value(0);input.end();
     }
     public static String replace(String document,String key,String replacement)throws Exception {
         JsonDocumentPatch input=new JsonDocumentPatch(document),next=new JsonDocumentPatch(replacement);

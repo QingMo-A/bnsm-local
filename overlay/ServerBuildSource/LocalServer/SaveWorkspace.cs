@@ -201,6 +201,13 @@ internal sealed class SaveWorkspace
             ValidateData(temp);return temp;
         } catch {Directory.Delete(temp,true);throw;}
     }
+    internal object ManageMods(bool changesSelection, Func<object> operation)
+    {
+        using var gate = Lock();
+        if (changesSelection) RequireIdle();
+        return operation();
+    }
+
     public object Command(string command,string? id=null,string? name=null,string? file=null,string? legacy=null)
     {
         using var gate=Lock();Initialize(legacy);var index=Index();id??=index.ActiveProfileId;

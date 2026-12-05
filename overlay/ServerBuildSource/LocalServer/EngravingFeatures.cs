@@ -80,7 +80,7 @@ internal sealed partial class ProtocolRouter
     }
     private Reply EmpowerEquipment(LocalPlayer p,LocalOwnedEquipment owned,BscTable.ItemData gear,GsEmpowerEquipmentItemRequest request,Func<object?,Reply> ok,Func<string,ServerErrorCode,Reply> fail)
     {
-        if((p.DebugFlags&LocalDebugFlags.FreeEquipmentEmpower)!=0)return DebugEmpowerEquipment(p,owned,gear,request,ok,fail);
+        if((p.EffectiveDebugFlags&LocalDebugFlags.FreeEquipmentEmpower)!=0)return DebugEmpowerEquipment(p,owned,gear,request,ok,fail);
         var ids=request.empowerStoneItemIdList;
         if(ids.Count is 0 or >999)return fail("select engraving stones first",ServerErrorCode.ERROR_INVALID_ID);
         ulong value=owned.CurrentEmpowerValue,gold=0;
@@ -112,7 +112,7 @@ internal sealed partial class ProtocolRouter
         if(!FeatureOpen(p,BscTable.CONTENT_OPEN_TYPE.CONTENTS_OPEN_ITEM_CRAFT_EMPOWER))return fail("engraving stone crafting unlocks at original level 26",ServerErrorCode.ERROR_INVALID_USER_LEVEL);
         var rows=catalog.CardProcesses.List.First(x=>x.ProcessType==BscTable.ITEM_CARD_PROCESS_TYPE.PROCESS_EMPOWER_STONE_CRAFT).ProcessDataList;
         var process=rows[Math.Clamp(target.Rank-1,0,Math.Min(9,rows.Count-1))];
-        if((p.DebugFlags&LocalDebugFlags.FreeStoneCraft)!=0) {
+        if((p.EffectiveDebugFlags&LocalDebugFlags.FreeStoneCraft)!=0) {
             if(process.Probability!=100)return fail("unsupported engraving stone process",ServerErrorCode.ERROR_INVALID_ID);
             target=DebugStackTarget(p,source,target,false);
             var debugPlan=new CraftPlan(p,catalog);

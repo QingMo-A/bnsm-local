@@ -22,35 +22,42 @@ public final class SaveManagerGateway extends Activity {
         super.onCreate(saved);
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(36,28,36,28);
         ProgressBar progress=new ProgressBar(this);box.addView(progress);status=new TextView(this);status.setText("正在处理存档…");status.setTextSize(16);box.addView(status);setContentView(box);
-        setTitle("剑灵存档管家");setFinishOnTouchOutside(false);
+        setTitle("战灵助手");setFinishOnTouchOutside(false);
         try {
             String caller=getCallingPackage();
-            if(!"local.bnsm.savemanager".equals(caller)||getPackageManager().checkSignatures(caller,getPackageName())!=PackageManager.SIGNATURE_MATCH)throw new SecurityException("仅允许同签名存档管家访问");
+            if(!"local.bnsm.savemanager".equals(caller)||getPackageManager().checkSignatures(caller,getPackageName())!=PackageManager.SIGNATURE_MATCH)throw new SecurityException("仅允许同签名的战灵助手访问");
             request=getIntent().getStringExtra("request");if(request==null||!request.matches("[a-f0-9]{32}"))throw new IOException("存档请求编号无效");
             if(saved!=null)throw new IOException("存档处理界面已重建，请刷新确认结果；操作不会自动重复提交");
             final String method=getIntent().getStringExtra("method"),arg=getIntent().getStringExtra("argument"),name=getIntent().getStringExtra("name");
             if(method==null)throw new IOException("存档操作缺失");
             final boolean transfer=Arrays.asList("export","exportLog","exportLogs","file").contains(method);
-            final boolean importing=method.equals("import");
+            final boolean modImport=method.equals("modImport");
+            final boolean connection=method.equals("connectionRead")||method.equals("connectionSave");
+            final boolean importing=method.equals("import")||modImport;
+            if(method.startsWith("mod"))status.setText("正在处理模组…");
+            if(connection)status.setText("正在处理服务器连接设置…");
             final Uri destination=getIntent().getData();
             if(transfer&&(destination==null||!"content".equals(destination.getScheme())||!"local.bnsm.savemanager.incoming".equals(destination.getAuthority())||destination.getPathSegments().size()!=1||!request.equals(destination.getLastPathSegment())))throw new IOException("存档接收位置无效");
             if(importing&&(destination==null||!"content".equals(destination.getScheme())||!"local.bnsm.savemanager.exports".equals(destination.getAuthority())||destination.getPathSegments().size()!=1||!("import-"+request+".zip").equals(destination.getLastPathSegment())))throw new IOException("存档导入来源无效");
             work.execute(()->{try {
-                JSONObject result=importing?receiveImport(destination,name):ManagementActions.execute(this,method,arg,name);
+                JSONObject result=importing?receiveImport(destination,name,modImport):ManagementActions.execute(this,method,arg,name);
                 if(transfer)copy(result,destination);
-                if(!result.has("snapshot")&&!method.equals("list")&&!method.equals("log"))result.put("snapshot",new SharedWorkspace(getFilesDir(),getExternalFilesDir(null)).list());
+                if(!connection&&!result.has("snapshot")&&!method.equals("list")&&!method.equals("log")&&!method.startsWith("mod"))result.put("snapshot",new SharedWorkspace(getFilesDir(),getExternalFilesDir(null)).list());
                 result.put("bridgeProtocol",1);
                 finishResult(new Intent().putExtra("ok",true).putExtra("json",result.toString()));
             }catch(Exception e){failure(e);}});
         }catch(Exception e){failure(e);}
     }
-    private JSONObject receiveImport(Uri source,String name)throws Exception {
+    private JSONObject receiveImport(Uri source,String name,boolean modImport)throws Exception {
         long size=getIntent().getLongExtra("transferBytes",-1);String checksum=getIntent().getStringExtra("transferSha256");
         File dir=new File(getCacheDir(),"ManagerImports");if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("无法创建导入缓存");
         File input=File.createTempFile("import-"+request+"-",".zip",dir);
         try{
-            SaveArchiveReader.copyVerified(getContentResolver().openInputStream(source),input,size,checksum);
-            return new SharedWorkspace(getFilesDir(),getExternalFilesDir(null)).importProfile(input,name,request)
+            InputStream stream=getContentResolver().openInputStream(source);
+            if(modImport)SaveArchiveReader.copyVerifiedMod(stream,input,size,checksum);
+            else SaveArchiveReader.copyVerified(stream,input,size,checksum);
+            SharedWorkspace files=new SharedWorkspace(getFilesDir(),getExternalFilesDir(null));
+            return (modImport?files.mods("modImport",null,input):files.importProfile(input,name,request))
                 .put("importBytes",size).put("importSha256",checksum);
         }finally{input.delete();}
     }

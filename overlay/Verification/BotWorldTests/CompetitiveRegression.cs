@@ -28,7 +28,19 @@ internal static class CompetitiveRegression
             if(worldState is "empty" or "dead"){
                 runtime.Catalog.Numbers[BscTable.NUMBER_TYPE.WORLDWAR_BREAKTIME_ON]=runtime.Catalog.Numbers[BscTable.NUMBER_TYPE.WORLDWAR_BREAKTIME_OFF]=0;
                 if(worldState=="empty")p.Decks[33]=Enumerable.Repeat(0UL,5).ToList();
-                else p.Competitive.WorldCards[p.Decks[33][0]]=new(){Hp=0};
+                else {
+                    ulong fallenStarter=p.Decks[33][0];
+                    var offDeck=p.CardStates.Keys.Where(seq=>!p.Decks[33].Contains(seq)).OrderBy(seq=>seq).Take(2).ToArray();
+                    // Keep all three status examples in the first visible row at the default level sort.
+                    foreach(var (seq,card) in p.CardStates) {
+                        uint level=seq==fallenStarter||offDeck.Contains(seq)?99u:Math.Min(card.Level,98u);
+                        card.Level=level;
+                        card.Exp=ProgressionRules.CardFloor(runtime.Catalog,level);
+                    }
+                    p.Competitive.WorldCards[fallenStarter]=new(){Hp=0};
+                    p.Competitive.WorldCards[offDeck[0]]=new(){Hp=0};
+                    p.Competitive.WorldCards[offDeck[1]]=new(){Hp=.42f,Sp=18,Bubbles=1};
+                }
             }
             runtime.Store.Save();}
         File.WriteAllText(Path.Combine(folder,"endpoints.json"),JsonSerializer.Serialize(new{directoryPort=runtime.DirectoryPort}));await Task.Delay(TimeSpan.FromMinutes(30));

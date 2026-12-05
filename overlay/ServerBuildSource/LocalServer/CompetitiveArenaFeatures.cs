@@ -60,18 +60,24 @@ internal sealed partial class ProtocolRouter
                 if(rank.manualControlVersion>1||(!manual&&(rank.manualControlVersion!=0||reserves.Count!=0))||
                     (manual&&(reserves.Count>RankReserveLimit(mode)||reserves.Any(x=>x==0||!Owns(p,x)||InTraining(p,x))||reserves.Distinct().Count()!=reserves.Count||reserves.Intersect(cards).Any())))
                     return fail("invalid competitive reserve roster",ServerErrorCode.ERROR_INVALID_SIDE_DECK_CARD_INFO);
-                var opponents=CompetitiveOpponents(p,mode);if(opponents.Count==0)return Bad("no bot opponents configured");var enemy=rank.targetUid==0?AutomaticCompetitiveOpponent(p,mode,record.Battles):opponents.FirstOrDefault(x=>x.Uid==rank.targetUid);
-                if(enemy==null)return Bad("competitive opponent is unavailable");
+                var lineupIds = cards.Concat(reserves).Select(seq => p.CardIds[(int)seq - 1]).ToList();
+                if (mode == 42 && lineupIds.Any(id => FindBalanceRow(id) == null))
+                    return fail("balanced lineup has a card without a balance template", ServerErrorCode.ERROR_INVALID_DECK_CARD_INFO);
+                var selectedOffer = rank.targetUid == 0 ? AutomaticCompetitiveOffer(p, mode, record.Battles)
+                    : CompetitiveOffers(p, mode).FirstOrDefault(x => x.Uid == rank.targetUid);
+                if(selectedOffer==null)return fail(Dedicated ? "暂无符合条件的真人对手" : "competitive opponent is unavailable",ServerErrorCode.ERROR_NOT_EXIST_PVP_AI_DECK);
+                var enemy = CompetitiveProfile(selectedOffer, balanced: mode == 42);
                 if(mode==31&&((rank.cards.Count>0?rank.cards:DeckSlots(p,deckId)).Count!=15||Enumerable.Range(0,3).Any(team=>!(rank.cards.Count>0?rank.cards:DeckSlots(p,deckId)).Skip(team*5).Take(5).Any(x=>x!=0))))return fail("infinite deck needs one to five cards in each team",ServerErrorCode.ERROR_INVALID_DECK_CARD_INFO);
-                var selectedOffer=CompetitiveOffers(p,mode).Single(x=>x.Uid==enemy.Uid);
                 if(mode==31)enemy=InfiniteEnemyRoster(p,enemy);
                 var enemyReserves=manual?RankEnemyReserves(p,mode,enemy):new List<(LocalPlayer Player,ulong Sequence)>();
                 p.Decks[deckId]=(rank.cards.Count>0?rank.cards:DeckSlots(p,deckId)).ToList();BeginCompetitive(p,mode,enemy,cards);if(record.Used<PvpLimit(p,mode))record.Used++;else record.PaidLeft--;record.Latest=Now;pending.Started=true;LocalBattleAttempts.Bind(p,0xF0000000u+mode,pending.Stamp);ConsumeBsBalls(p,cards);
                 pending.OpponentRank=selectedOffer.Rank;
                 var match=new LocalRankCombatReply{operation=1,record=RankRecord(p,mode),stamp=pending.Stamp,enemy=ArenaEnemy(enemy,selectedOffer.Badge,selectedOffer.Rank),coins=Coins(p)};
-                match.enemyCards.AddRange(enemy.Deck.Select((seq,i)=>mode==42?BalancedCard(enemy,seq,(uint)i):RankingCard(enemy,seq,(uint)i)));
+                match.enemyCards.AddRange(enemy.Deck.Select((seq,i)=>(seq,i)).Where(slot=>slot.seq!=0)
+                    .Select(slot=>mode==42?BalancedCard(enemy,slot.seq,(uint)slot.i):RankingCard(enemy,slot.seq,(uint)slot.i)));
                 if(manual){
                     pending.ManualControl=true;pending.ReserveCards=reserves;match.reserveCards.AddRange(reserves);match.manualControlVersion=1;
+                    pending.ManualReplayCards = mode == 42 ? lineupIds.Select(id => (uint)BalanceRow(id).CardId).ToList() : lineupIds;
                     var snapshot=(PKCloneBattleEnemyInfo)WireCodec.Deserialize(typeof(PKCloneBattleEnemyInfo),pending.Enemy)!;
                     foreach(var (profile,seq) in enemyReserves){
                         uint slot=(uint)match.enemyCards.Count;var packet=mode==42?BalancedCard(profile,seq,slot):RankingCard(profile,seq,slot);packet.cardSeq=slot+1;match.enemyCards.Add(packet);
@@ -110,7 +116,8 @@ internal sealed partial class ProtocolRouter
             if(mode==31) {
                 var result=new GsGetInfiniteArenaBattleEnemyDeckInfoOk();
                 var team=InfiniteEnemyRoster(p,enemy);
-                for(uint i=0;i<team.CardIds.Count;i++)result.battleCardInfoList.Add(RankingCard(team,i+1,i));
+                for(int i=0;i<team.Deck.Count;i++)
+                    if(team.Deck[i]!=0)result.battleCardInfoList.Add(RankingCard(team,team.Deck[i],(uint)i));
                 result.formationInfoList.AddRange(Enumerable.Range(0,3).Select(_=>new PKFormationInfo{id=1,level=1}));return ok(result);
             }
             var info=new GsGetArenaBattleEnemyDeckInfoOk{formationInfo=new(){id=1,level=1}};info.battleCardInfoList.AddRange(enemy.Deck.Select((seq,i)=>RankingCard(enemy,seq,(uint)i)));return ok(info);
@@ -143,26 +150,53 @@ internal sealed partial class ProtocolRouter
     }
     private LocalPlayer InfiniteEnemyRoster(LocalPlayer viewer,LocalPlayer seed)
     {
+        if (Dedicated) return seed;
         var result=new LocalPlayer{Uid=seed.Uid,Account=seed.Account,Nickname=seed.Nickname,Level=seed.Level};
         var seedOffer=CompetitiveOffers(viewer,31).Single(x=>x.Uid==seed.Uid);
-        var teams=CompetitiveOffers(viewer,31).Where(x=>x.Badge==seedOffer.Badge).OrderBy(x=>x.Uid==seed.Uid?0:1).Take(3).Select(x=>{
-            var copy=System.Text.Json.JsonSerializer.Deserialize<LocalCompetitiveOffer>(System.Text.Json.JsonSerializer.Serialize(x))!;
-            copy.Grade=seedOffer.Grade;copy.Level=seedOffer.Level;copy.LadderVersion=seedOffer.LadderVersion;copy.GrowthStage=seedOffer.GrowthStage;
-            return CompetitiveProfile(copy);
-        }).ToList();
-        while(teams.Count<3){var copy=System.Text.Json.JsonSerializer.Deserialize<LocalCompetitiveOffer>(System.Text.Json.JsonSerializer.Serialize(seedOffer))!;copy.Seed=unchecked(copy.Seed+7919*teams.Count);teams.Add(CompetitiveProfile(copy));}
-        foreach(var team in teams)foreach(ulong seq in team.Deck) {
-            result.CardIds.Add(team.CardIds[(int)seq-1]);ulong next=(ulong)result.CardIds.Count;var state=System.Text.Json.JsonSerializer.Deserialize<LocalCardState>(System.Text.Json.JsonSerializer.Serialize(team.CardStates[seq]))!;
-            var map=new Dictionary<ulong,ulong>();foreach(var item in team.EquipmentItems.Where(x=>x.Sequence==state.WeaponSequence||state.AccessorySequences.Contains(x.Sequence))){ulong id=result.NextEquipmentSequence++;map[item.Sequence]=id;var copy=System.Text.Json.JsonSerializer.Deserialize<LocalOwnedEquipment>(System.Text.Json.JsonSerializer.Serialize(item))!;copy.Sequence=id;result.EquipmentItems.Add(copy);}
-            state.WeaponSequence=map.GetValueOrDefault(state.WeaponSequence);state.AccessorySequences=state.AccessorySequences.Select(x=>map.GetValueOrDefault(x)).ToList();result.CardStates[next]=state;result.Deck.Add(next);
+        var offers=CompetitiveOffers(viewer,31).Where(x=>x.Badge==seedOffer.Badge).OrderBy(x=>x.Uid==seed.Uid?0:1).Take(3).ToArray();
+        var usedFamilies = new HashSet<int>();
+        for (int index = 0; index < 3; index++)
+        {
+            var source = index < offers.Length ? offers[index] : seedOffer;
+            var offer=System.Text.Json.JsonSerializer.Deserialize<LocalCompetitiveOffer>(System.Text.Json.JsonSerializer.Serialize(source))!;
+            offer.Grade=seedOffer.Grade;offer.Level=seedOffer.Level;offer.LadderVersion=seedOffer.LadderVersion;offer.GrowthStage=seedOffer.GrowthStage;offer.RosterVersion=seedOffer.RosterVersion;
+            if (index >= offers.Length) offer.Seed = unchecked(offer.Seed + 7919 * index);
+            var team = CompetitiveProfile(offer, excludedFamilies: usedFamilies.Count == 0 ? null : usedFamilies);
+            foreach (ulong seq in team.Deck)
+            {
+                uint cardId = team.CardIds[(int)seq - 1];
+                usedFamilies.Add(catalog.RequireCard(cardId).EvolveFirstAncestor);
+                result.CardIds.Add(cardId);
+                ulong next = (ulong)result.CardIds.Count;
+                var state = System.Text.Json.JsonSerializer.Deserialize<LocalCardState>(System.Text.Json.JsonSerializer.Serialize(team.CardStates[seq]))!;
+                var equipmentSequences = new Dictionary<ulong,ulong>();
+                foreach (var equipped in team.EquipmentItems.Where(item => item.Sequence == state.WeaponSequence || state.AccessorySequences.Contains(item.Sequence)))
+                {
+                    ulong remapped = result.NextEquipmentSequence++;
+                    equipmentSequences[equipped.Sequence] = remapped;
+                    var copy = System.Text.Json.JsonSerializer.Deserialize<LocalOwnedEquipment>(System.Text.Json.JsonSerializer.Serialize(equipped))!;
+                    copy.Sequence = remapped;
+                    result.EquipmentItems.Add(copy);
+                }
+                state.WeaponSequence = equipmentSequences.GetValueOrDefault(state.WeaponSequence);
+                state.AccessorySequences = state.AccessorySequences.Select(sequence => equipmentSequences.GetValueOrDefault(sequence)).ToList();
+                result.CardStates[next] = state;
+                result.Deck.Add(next);
+            }
         }
         return result;
     }
-    private BscTable.BalanceCardPvpData BalanceRow(uint cardId)
+    private Dictionary<int, BscTable.BalanceCardPvpData>? balanceRowsByFamily;
+    private BscTable.BalanceCardPvpData? FindBalanceRow(uint cardId)
     {
-        int family=catalog.RequireCard(cardId).EvolveFirstAncestor;
-        return Competitive.BalanceCards.Single(x=>catalog.RequireCard(x.CardId).EvolveFirstAncestor==family);
+        balanceRowsByFamily ??= Competitive.BalanceCards
+            .GroupBy(row => catalog.RequireCard(row.CardId).EvolveFirstAncestor)
+            .ToDictionary(group => group.Key, group => group.First());
+        var card = catalog.FindCard(cardId);
+        return card == null ? null : balanceRowsByFamily.GetValueOrDefault(card.EvolveFirstAncestor);
     }
+    private BscTable.BalanceCardPvpData BalanceRow(uint cardId) => FindBalanceRow(cardId)
+        ?? throw new InvalidDataException($"Card {cardId} lacks a native balance template");
     private PKBattleDeckCardInfo BalancedCard(LocalPlayer p,ulong seq,uint slot)
     {
         var row=BalanceRow(p.CardIds[(int)seq-1]);var result=new PKBattleDeckCardInfo{uid=p.Uid,cardSeq=seq,cardId=(uint)row.CardId,cardLevel=(uint)row.Level,enchantGrade=(uint)row.Rank,slotIndex=slot};

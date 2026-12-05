@@ -7,6 +7,8 @@
     <NuGetAudit>false</NuGetAudit>
     <!-- Keep the portable Windows host usable without CET shadow-stack opt-in. -->
     <CETCompat>false</CETCompat>
+    <FileVersion>1.1.0.0</FileVersion>
+    <DefineConstants Condition="'$(BnsmReleaseContentDirectory)' != ''">$(DefineConstants);BNSM_DEDICATED_RELEASE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../ServerCore/Bnsm.ServerCore.csproj" />

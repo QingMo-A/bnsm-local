@@ -13,13 +13,13 @@ internal sealed partial class ProtocolRouter
     private uint Attended(LocalGuild g)=>(uint)g.Members.Values.Count(x=>x.AttendanceDay==g.AttendanceDay);
     private void RefreshGuilds(ulong? at=null)
     {
-        ulong now=at??Now,day=GuildAttendanceDay(now),daily=TowerDay(now);bool dirty=false;
+        ulong now=at??Now,day=GuildAttendanceDay(now),daily=TowerDay(now);bool dirty=SettleGuildBattleRewards(now);
         foreach(var u in store.All().Select(p=>p.Guild).Concat(store.All().SelectMany(p=>p.GuildBotActivities.Values).Select(a=>a.User))){
             if(u.Day<daily){u.Day=daily;u.WorshipCount=0;u.Worshiped.Clear();u.BattleVolunteers.Clear();u.Slots.Clear();u.CurrentSlot=0;u.Resets=0;u.ContributionTable=0;dirty=true;}
         }
         foreach(var player in store.All())if(player.Guild.BattleDay<daily){player.Guild.BattleDay=daily;player.Guild.BattleVolunteers.Clear();if(player.Competitive.Records.TryGetValue(29,out var battle))battle.Used=battle.Bought=battle.CoolResets=0;dirty=true;}
         foreach(var g in AllGuilds.Where(x=>!x.Disbanded)){
-            ulong battleWeek=(daily+3)/7;if(g.Battle.Week<battleWeek){g.Battle.Week=battleWeek;g.Battle.Battles=g.Battle.Wins=g.Battle.Points=0;dirty=true;}
+            ulong battleWeek=(daily+3)/7;if(g.Battle.Week<battleWeek&&(g.Battle.Battles==0||g.Battle.RewardedWeek>=g.Battle.Week)){g.Battle.Week=battleWeek;g.Battle.Battles=g.Battle.Wins=g.Battle.Points=0;dirty=true;}
             if(g.AttendanceDay<day){
                 uint count=Attended(g);
                 var reward=Guilds.Attendance.Where(x=>x.Level==g.Level&&x.AttendanceNumber<=count).OrderByDescending(x=>x.AttendanceNumber).FirstOrDefault();

@@ -2,10 +2,23 @@ using System.Text.Json;
 
 internal sealed class LocalPlayer
 {
+    internal LocalPlayer WithBattleDeck(List<ulong> cards)
+    {
+        var snapshot = (LocalPlayer)MemberwiseClone();
+        snapshot.Deck = cards;
+        snapshot.CardStates = new(CardStates);
+        return snapshot;
+    }
     [System.Text.Json.Serialization.JsonExtensionData]
     public Dictionary<string,JsonElement>? ExtraFields { get; set; }
     public LocalActivityState Activities {get;set;}=new();
+    public Dictionary<Guid, LocalAdminReceipt> AdminCommands { get; set; } = [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ExternalCredentialHash { get; set; }
+    public ulong AccountRevision { get; set; }
+    public ulong InventoryRevision { get; set; }
     public HashSet<uint> StoryClears {get;set;}=[];
+    public HashSet<uint> SeenStoryIntros {get;set;}=[];
     public Dictionary<uint, byte> StoryStars {get;set;}=[];
     public Dictionary<uint, uint> StorySweeps {get;set;}=[];
     public ulong StorySweepDay {get;set;}
@@ -46,6 +59,7 @@ internal sealed class LocalPlayer
     public Dictionary<string,LocalMutationReceipt> EvilWarReceipts {get;set;}=[];
     public uint Level { get; set; } = 1;
     public uint DebugFlags {get;set;}
+    internal uint EffectiveDebugFlags => DebugFlags != 0 && LocalContentPackages.LocalToolsEnabled ? DebugFlags : 0;
     public Dictionary<uint,LocalMarketState> Markets {get;set;}=[];
     public ulong UserSettings { get; set; }
     public uint Exp { get; set; }
@@ -331,17 +345,22 @@ internal sealed class PlayerStore
                 if (stageId > GameCatalog.TutorialEndStage && stageId <= clear && !records.ContainsKey(stageId))
                     records[stageId] = new LocalStageRecord { Stars = 1 };
     }
-    public LocalPlayer GetOrCreate(string account)
+    public LocalPlayer GetOrCreate(string account, string? externalCredentialHash = null)
     {
         if (string.IsNullOrWhiteSpace(account) || account.Length > 128) throw new InvalidDataException("Invalid local account name");
         lock (Gate)
         {
             var player = players.FirstOrDefault(x => x.Account == account);
             if (player != null) return player;
-            player = new LocalPlayer { Uid = players.Count == 0 ? 1001 : players.Max(x => x.Uid) + 1,
-                Account = account, CardIds = catalog.StarterCards() };
+            uint uid = players.Count == 0 ? 1001 : players.Max(x => x.Uid) + 1;
+            if (uid == LocalQingMoIdentity.Uid) uid++;
+            player = new LocalPlayer { Uid = uid,
+                Account = account, CardIds = catalog.StarterCards(), ExternalCredentialHash = externalCredentialHash };
             player.Deck = Enumerable.Range(1, player.CardIds.Count).Select(i => (ulong)i).ToList();
-            players.Add(player); Save(); return player;
+            players.Add(player);
+            try { Save(); }
+            catch { players.Remove(player); throw; }
+            return player;
         }
     }
     public LocalPlayer? Find(uint uid) { lock (Gate) return players.FirstOrDefault(x => x.Uid == uid); }

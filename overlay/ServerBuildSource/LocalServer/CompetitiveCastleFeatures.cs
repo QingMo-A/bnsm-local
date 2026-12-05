@@ -117,7 +117,7 @@ internal sealed partial class ProtocolRouter
                 var result=new GsGetFriendCastleMapInfoOk{targetUserInfo=GuildThumbnail(owner)};
                 foreach(var saved in owner.Competitive.Castles.Values){var info=CastleSpotInfo(owner,saved);FillCastleRaidInfo(p,owner,saved,info);result.castleBattleMapSpotInfoList.Add(info);}return ok(result);
             }
-            var enemies=CompetitiveOpponents(p,18);if(enemies.Count==0)return Bad("no local castle opponents");
+            var enemies=CompetitiveOpponents(p,18);if(enemies.Count==0)return Bad(Dedicated ? "独立服暂未开放攻城入侵匹配" : "no local castle opponents");
             uint target=(uint?)Field(request,"targetUid")??0;var enemy=target==0?AutomaticCompetitiveOpponent(p,18,c.CastleSearches):enemies.FirstOrDefault(x=>x.Uid==target);if(enemy==null)return Bad("castle owner not found");
             if(request is GsGetCastleBattleAttackMatchRequest){
                 if(c.Castles.Values.Count(x=>x.Status==1)<catalog.Numbers[BscTable.NUMBER_TYPE.CASTLE_ATTACK_CHECK_HAVE_CASTLE_COUNT])return fail("occupy the original required castle count before searching opponents",ServerErrorCode.ERROR_INVALID_USER_LEVEL);
@@ -178,7 +178,11 @@ internal sealed partial class ProtocolRouter
                 if(c.CastleTargetLooted.Contains(mapId+"/"+spotId))return fail("castle already plundered during this visit",ServerErrorCode.ERROR_INVALID_CASTLE_BATTLE_MAP_SPOT_INFO);
                 enemy=CastleGuard(enemy,row);
             }
-            else {var resident=Bots.All().First();enemy=CompetitiveProfile(MakeCompetitiveOffer(p,resident,Math.Min(2,CompetitiveBaseGrade(p,18)-1),2));}
+            else {
+                var resident=Bots.All().FirstOrDefault();
+                if(resident==null)return fail("没有可用于城池探索的居民，请由服主添加",ServerErrorCode.ERROR_NOT_EXIST_PVP_AI_DECK);
+                enemy=CompetitiveProfile(MakeCompetitiveOffer(p,resident,Math.Min(2,CompetitiveBaseGrade(p,18)-1),2));
+            }
             BeginCompetitive(p,18,enemy,[],mapId,spotId);c.Action=intrusion?1u:spot!.Status is 2 or 3?2u:0u;
             var info=CompetitiveEnemy(enemy);
             var encounter=new LocalCastleEncounterReply{enemyInfo=info,stamp=c.Stamp};encounter.cards.AddRange(enemy.Deck.Select((seq,i)=>RankingCard(enemy,seq,(uint)i)));return ok(encounter);

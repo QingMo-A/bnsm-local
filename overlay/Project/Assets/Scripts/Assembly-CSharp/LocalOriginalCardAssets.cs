@@ -7,7 +7,7 @@ internal static class LocalOriginalCardAssets
     // normal RGBA pixels; preserve the native shader on all other textures.
     internal static Shader PortraitShader(Texture texture,Shader native)
     {
-        if(texture==null||(texture.name!="shenyan-crop" && !LocalRegisteredCards.IsRegisteredPortrait(texture.name))||native==null||!native.name.StartsWith("DTO-Raw/RawCard",StringComparison.Ordinal))return native;
+        if(texture==null||(texture.name!="shenyan-crop" && texture.name!=LocalQinSkin.AssetName && texture.name!=LocalQinSkin.CutoutName && !LocalCosmeticSkins.IsArtwork(texture.name) && !LocalRegisteredCards.IsRegisteredPortrait(texture.name))||native==null||!native.name.StartsWith("DTO-Raw/RawCard",StringComparison.Ordinal))return native;
         return Shader.Find(native.name.IndexOf("Gray",StringComparison.OrdinalIgnoreCase)>=0?"DTO-DISCOLOR/Grayscale":"Unlit/Transparent Colored")??native;
     }
     internal static UnityEngine.Object Load(string path,Type type)

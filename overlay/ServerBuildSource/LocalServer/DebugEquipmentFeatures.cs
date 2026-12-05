@@ -5,18 +5,14 @@ internal sealed partial class ProtocolRouter
     private BscTable.ItemData DebugEquipmentTarget(LocalPlayer p,BscTable.ItemData source,BscTable.ItemData first,bool awake,ulong wearer)
     {
         uint max=awake?LocalDebugFlags.MaxEquipmentAwake:LocalDebugFlags.MaxEquipmentCraft;
-        if((p.DebugFlags&max)==0)return first;
+        if((p.EffectiveDebugFlags&max)==0)return first;
         var current=first;var visited=new HashSet<int>{source.Id,first.Id};
         while(visited.Count<128) {
             int id=awake?current.AwakningNextId:current.Next1Id;
             if(!catalog.ItemsById.TryGetValue(id,out var next)||next.ItemType!=BscTable.ITEM_TYPE.ITEM_TYPE_EQUIPMENT||visited.Contains(id))break;
             // Refinement and awakening have separate toggles and never cross each other's links.
             if(!awake&&next.EquipmentType!=current.EquipmentType)break;
-            var gate=awake?current.EquipmentType switch {
-                BscTable.EQUIPMENT_TYPE.EQUIPMENT_TYPE_NORMAL=>BscTable.CONTENT_OPEN_TYPE.CONTENTS_OPEN_EQUIPMENT_AWAKE_EXTREME,
-                BscTable.EQUIPMENT_TYPE.EQUIPMENT_TYPE_EXTREME=>BscTable.CONTENT_OPEN_TYPE.CONTENTS_OPEN_EQUIPMENT_AWAKE_MORE_EXTREME,
-                _=>BscTable.CONTENT_OPEN_TYPE.CONTENTS_OPEN_EQUIPMENT_CHANGE}:BscTable.CONTENT_OPEN_TYPE.CONTENTS_OPEN_ITEM_CRAFT_EQUIPMENT;
-            if(!FeatureOpen(p,gate)||CraftProcess(next,awake)?.Probability!=100)break;
+            if(LocalEquipmentForge.SelectProcess(current,next,awake,EquipmentForgeProcess,out var gate)==null||!FeatureOpen(p,gate))break;
             if(wearer!=0) {
                 var card=catalog.RequireCard(p.CardIds[(int)wearer-1]);
                 if(!FitsEquipment(next,card,p.CardStates.GetValueOrDefault(wearer)?.Level??1))break;
@@ -27,14 +23,14 @@ internal sealed partial class ProtocolRouter
     }
     private BscTable.ItemData DebugStackTarget(LocalPlayer p,BscTable.ItemData source,BscTable.ItemData first,bool gem)
     {
-        if((p.DebugFlags&(gem?LocalDebugFlags.MaxGemCraft:LocalDebugFlags.MaxStoneCraft))==0)return first;
+        if((p.EffectiveDebugFlags&(gem?LocalDebugFlags.MaxGemCraft:LocalDebugFlags.MaxStoneCraft))==0)return first;
         int limit=catalog.ContentValue(gem?BscTable.CONTENT_OPEN_TYPE.CONTENTS_LIMITED_ITEM_CRAFT_GEM:BscTable.CONTENT_OPEN_TYPE.CONTENTS_LIMITED_ITEM_CRAFT_EMPOWER);
         var current=first;var visited=new HashSet<int>{source.Id,first.Id};
         var rows=gem?null:catalog.CardProcesses.List.First(x=>x.ProcessType==BscTable.ITEM_CARD_PROCESS_TYPE.PROCESS_EMPOWER_STONE_CRAFT).ProcessDataList;
         while(visited.Count<128&&(gem?current.Step:current.Rank)<limit) {
             if(!catalog.ItemsById.TryGetValue(current.Next1Id,out var next)||next.ItemType!=current.ItemType||next.PrevId!=current.Id||visited.Contains(next.Id))break;
             if((gem?next.Step:next.Rank)<=(gem?current.Step:current.Rank)||current.Material1Id.Count==0||current.Material1Id.Count!=current.Material1Value.Count)break;
-            if(gem?CraftProcess(next)?.Probability!=100:rows![Math.Clamp(next.Rank-1,0,Math.Min(9,rows.Count-1))].Probability!=100)break;
+            if(gem?GemCraftProcess(next)?.Probability!=100:rows![Math.Clamp(next.Rank-1,0,Math.Min(9,rows.Count-1))].Probability!=100)break;
             visited.Add(next.Id);current=next;
         }
         return current;
@@ -66,7 +62,7 @@ internal sealed partial class ProtocolRouter
             }
             value+=(ulong)stone.EmpowerValue*count;return true;
         }
-        if((p.DebugFlags&LocalDebugFlags.MaxEquipmentEmpower)!=0) {
+        if((p.EffectiveDebugFlags&LocalDebugFlags.MaxEquipmentEmpower)!=0) {
             // Honour the selected attribute preference, then fill only with valid original stones.
             foreach(var stone in selected.Concat(defaults).DistinctBy(x=>x.Id)) {
                 ulong count=(cap-value)/(uint)stone.EmpowerValue;

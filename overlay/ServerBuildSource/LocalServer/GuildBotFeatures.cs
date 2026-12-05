@@ -22,6 +22,19 @@ internal sealed class LocalGuildBotAttendanceReward
 }
 internal sealed partial class ProtocolRouter
 {
+    internal uint GuildBotContributionPoints(uint uid,uint level,ulong day)
+    {
+        var amounts=Guilds.Contributions.Where(t=>t.Prob>0).SelectMany(t=>t.ContributionSlotInfoList)
+            .Where(s=>s.PcLvMin<=level&&level<=s.PcLvMax&&s.SlotProb>0&&s.RewardGuildPoint>0)
+            .Select(s=>(uint)s.RewardGuildPoint).Distinct().Order().ToArray();
+        if(amounts.Length==0)return 0;
+        // An NPC's one daily voucher selects an original high-tier donation.
+        // Stable per UID/day: polling, reconnecting or changing guild cannot reroll it.
+        var seed=System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"guild-work-v2/{uid}/{day}"));
+        uint roll=System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(seed);
+        int first=amounts.Length/2;
+        return amounts[first+(int)(roll%(uint)(amounts.Length-first))];
+    }
     private LocalPlayer? GuildActor(uint uid)=>store.Find(uid)??Bots.Find(uid)?.Profile;
     private LocalGuildBotActivity? BotGuildActivity(uint uid)=>store.All().Select(p=>p.GuildBotActivities.GetValueOrDefault(uid)).FirstOrDefault(x=>x!=null);
     private LocalGuildBotActivity EnsureBotGuildActivity(LocalGuild g,uint uid)
@@ -61,9 +74,8 @@ internal sealed partial class ProtocolRouter
                     activity.WorkDay=workDay;changed=true;
                 }
                 if(ticket!=null&&activity.ContributionDay<workDay&&now>=activity.ContributionAt&&activity.Supplies.GetValueOrDefault((uint)ticket.Id)>0){
-                    var table=Guilds.Contributions.OrderByDescending(x=>x.Prob).ThenBy(x=>x.Id).FirstOrDefault();
-                    var slot=table?.ContributionSlotInfoList.Where(x=>x.PcLvMin<=bot.Profile.Level&&bot.Profile.Level<=x.PcLvMax&&x.RewardGuildPoint>=0).OrderBy(x=>x.SlotId).ThenByDescending(x=>x.SlotProb).ThenBy(x=>x.SlotSeq).FirstOrDefault();
-                    if(slot!=null){uint points=(uint)slot.RewardGuildPoint;
+                    uint points=GuildBotContributionPoints(bot.Uid,bot.Profile.Level,workDay);
+                    if(points>0){
                         if((ulong)guild.Points+points<=uint.MaxValue&&(ulong)member.Contribution+points<=uint.MaxValue&&(ulong)member.WeeklyContribution+points<=uint.MaxValue&&GuildDonations(guild)<=ulong.MaxValue-points&&guild.DonationCount<uint.MaxValue){
                             activity.Supplies[(uint)ticket.Id]--;activity.ContributionDay=workDay;
                             activity.ContributionAt=(workDay+1)*86400-4*3600+90+bot.Uid%150;

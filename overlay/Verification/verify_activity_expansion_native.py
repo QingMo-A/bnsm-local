@@ -1,5 +1,8 @@
-import datetime,hashlib,json,pathlib,subprocess,time
+import argparse,datetime,hashlib,json,pathlib,subprocess,time
 root=pathlib.Path('I:/BnsmModernWork')
+parser=argparse.ArgumentParser()
+parser.add_argument('--game-directory',type=pathlib.Path,default=root/'Builds/.staging/Windows/UnityRebuilt/WindowsBuild-Latest')
+game=parser.parse_args().game_directory.resolve()
 folder=root/'Verification'/('activity-expansion-native-'+datetime.datetime.now().strftime('%Y%m%d-%H%M%S'));folder.mkdir()
 log=open(folder/'fixture.log','w',encoding='utf-8');client=None
 fixture=subprocess.Popen(['dotnet',str(root/'Verification/BotWorldTests/bin/Release/net10.0/Bnsm.LocalServer.dll'),'--activity-expansion-fixture',str(folder)],stdout=log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -9,8 +12,7 @@ try:
         if fixture.poll() is not None or time.monotonic()>until:raise RuntimeError('Fixture failed '+str(folder))
         time.sleep(.2)
     endpoints=json.loads((folder/'endpoints.json').read_text())
-    game=root/'Builds/.staging/Windows/UnityRebuilt/WindowsBuild-Latest'
-    client=subprocess.Popen([str(game/'BnsmLocal.exe'),'-bnsm-probe','-bnsm-autoconnect','-bnsm-activity-test','-bnsm-test-directory-port='+str(endpoints['directoryPort']),'-bnsm-activity-output='+str(folder),'-screen-fullscreen','0','-screen-width','1920','-screen-height','1080','-logFile',str(folder/'client.log')],creationflags=subprocess.CREATE_NO_WINDOW)
+    client=subprocess.Popen([str(game/'BnsmLocal.exe'),'-bnsm-probe','-bnsm-autoconnect','-bnsm-activity-test','-bnsm-test-directory-port='+str(endpoints['directoryPort']),'-bnsm-activity-output='+str(folder),'-screen-fullscreen','0','-screen-width','1920','-screen-height','1080','-logFile',str(folder/'client.log')],cwd=game,creationflags=subprocess.CREATE_NO_WINDOW)
     until=time.monotonic()+240
     while not (folder/'activities-test.json').exists():
         if client.poll() is not None or time.monotonic()>until:raise RuntimeError('Native activity probe did not finish '+str(folder))

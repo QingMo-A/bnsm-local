@@ -18,24 +18,41 @@ public final class SaveArchiveReader {
         JsonDocumentPatch.validate(text);return text;
     }
     public static String hash(byte[] bytes)throws Exception {
-        StringBuilder out=new StringBuilder();for(byte b:MessageDigest.getInstance("SHA-256").digest(bytes))out.append(String.format(Locale.US,"%02x",b&255));return out.toString();
+        return hex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
     public static String hash(File file)throws Exception {
         MessageDigest digest=MessageDigest.getInstance("SHA-256");
         try(InputStream in=new FileInputStream(file)){byte[] buffer=new byte[32768];int n;while((n=in.read(buffer))!=-1)digest.update(buffer,0,n);}
-        StringBuilder out=new StringBuilder();for(byte b:digest.digest())out.append(String.format(Locale.US,"%02x",b&255));return out.toString();
+        return hex(digest.digest());
+    }
+    private static String hex(byte[] bytes) {
+        StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(String.format(Locale.US,"%02x",b&255));return out.toString();
     }
     public static void copyVerified(InputStream source,File target,long expected,String checksum)throws Exception {
+        copyVerified(source,target,expected,checksum,true);
+    }
+    public static void copyVerifiedMod(InputStream source,File target,long expected,String checksum)throws Exception {
+        copyVerified(source,target,expected,checksum,false);
+    }
+    private static void copyVerified(InputStream source,File target,long expected,String checksum,boolean saveArchive)throws Exception {
         boolean ok=false;
         try(InputStream in=source){
-            if(expected<=0||expected>128L*1024*1024||checksum==null||!checksum.matches("[a-f0-9]{64}"))throw new IOException("导入文件的长度或校验信息无效");
+            if(expected<=0||(saveArchive&&expected>128L*1024*1024)||checksum==null||!checksum.matches("[a-f0-9]{64}"))throw new IOException("导入文件的长度或校验信息无效");
+            if(in==null)throw new IOException("所选文件不可读");
+            MessageDigest digest=MessageDigest.getInstance("SHA-256");
             try(FileOutputStream out=new FileOutputStream(target)){
-                if(in==null)throw new IOException("所选存档不可读");
                 byte[] buffer=new byte[32768];int n;long total=0;
-                while((n=in.read(buffer))!=-1){if((total+=n)>expected)throw new IOException("导入文件长度变化，请重新选择");out.write(buffer,0,n);}
-                if(total!=expected)throw new IOException("存档传输不完整");out.getFD().sync();
+                while((n=in.read(buffer))!=-1){
+                    if(n>expected-total)throw new IOException("导入文件长度变化，请重新选择");
+                    out.write(buffer,0,n);
+                    digest.update(buffer,0,n);
+                    total+=n;
+                }
+                if(total!=expected)throw new IOException("文件传输不完整");
+                if(!hex(digest.digest()).equals(checksum))throw new IOException("文件传输校验失败，未导入");
+                out.getFD().sync();
             }
-            if(!hash(target).equals(checksum))throw new IOException("存档传输校验失败，未导入");ok=true;
+            ok=true;
         }finally{if(!ok)target.delete();}
     }
     private static byte[] bytes(InputStream input,int maximum)throws IOException {

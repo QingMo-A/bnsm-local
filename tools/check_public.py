@@ -44,6 +44,9 @@ def main():
             errors.append(f"Opaque release/build artifact: {relative}")
         elif PROTECTED.search(data) and relative != "tools/check_public.py":
             errors.append(f"Possible private key or credential: {relative}")
+    profile = REPO / "overlay/Project/Assets/Resources/LocalContent/Profile.json"
+    if not profile.is_file() or json.loads(profile.read_text(encoding="utf-8")) != {"Version": 1, "Mods": []}:
+        errors.append("The published content profile must have no optional mods enabled.")
     patch = json.loads((REPO / "patches/client.json").read_text(encoding="utf-8"))
     for row in patch["files"]:
         if not prior_client_source(row["path"]):

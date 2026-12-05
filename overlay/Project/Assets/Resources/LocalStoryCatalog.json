@@ -1,5 +1,745 @@
 {
   "Version": 1,
+  "BountyStages": [
+    {
+      "Id": 8671,
+      "TemplateId": 58,
+      "Level": 22,
+      "Line": "Character",
+      "StoryId": "extreme",
+      "StoryTitle": "拳痕未冷 · 石阶失踪案",
+      "MenuLabel": "石阶·未散的拳课",
+      "Title": "石阶·未散的拳课",
+      "Opening": "拳馆的木桩还带着汗印，人却一个也不在。扫院的说，三天没听见报数了。",
+      "Scene": "他走的那天没留话。我等了三年，倒盼着那字真是他的。",
+      "Goal": "赶走砸毁练拳木桩的人，沿石阶寻找拳馆弟子。",
+      "BattleArt": "BellRoadBattle",
+      "MapArt": "OldBellRoad",
+      "Act": 1,
+      "BattleOnly": false,
+      "Encounters": [
+        {
+          "Cards": [
+            0,
+            8001911,
+            8001922,
+            8001912,
+            0
+          ],
+          "Level": 25
+        }
+      ],
+      "EnemyLevelReference": 32,
+      "EnemyLevelMaxIncrease": 9,
+      "EnemyLevelMaxDecrease": 6
+    },
+    {
+      "Id": 8672,
+      "TemplateId": 58,
+      "Level": 22,
+      "Line": "Character",
+      "StoryId": "extreme",
+      "StoryTitle": "拳痕未冷 · 石阶失踪案",
+      "MenuLabel": "背街·寻人灯",
+      "Title": "背街·寻人灯",
+      "Opening": "打散拦路的巡夜打手，保住通往渡口的路。",
+      "Scene": "打散拦路的巡夜打手，保住通往渡口的路。",
+      "Goal": "打散拦路的巡夜打手，保住通往渡口的路。",
+      "BattleArt": "BellRoadBattle",
+      "MapArt": "OldBellRoad",
+      "Act": 1,
+      "BattleOnly": true,
+      "Encounters": [
+        {
+          "Cards": [
+            8001921,
+            0,
+            8001923,
+            0,
+            8001935
+          ],
+          "Level": 27
+        },
+        {
+          "Cards": [
+            0,
+            8002322,
+            8001933,
+            0,
+            8002323
+          ],
+          "Level": 27
+        }
+      ],
+      "PreviousStage": 8671,
+      "EnemyLevelReference": 32,
+      "EnemyLevelMaxIncrease": 9,
+      "EnemyLevelMaxDecrease": 6
+    },
+    {
+      "Id": 8673,
+      "TemplateId": 58,
+      "Level": 22,
+      "Line": "Character",
+      "StoryId": "extreme",
+      "StoryTitle": "拳痕未冷 · 石阶失踪案",
+      "MenuLabel": "渡口·半纸赌契",
+      "Title": "渡口·半纸赌契",
+      "Opening": "我认得印底的缺口。师父教我系腕布的时候，用那枚印压住了布头。",
+      "Scene": "他骂我十回能骂出十个称呼，可他点名的时候，一个字也不含糊。",
+      "Goal": "截住运走赌契的船。带着账页的人在后排。",
+      "BattleArt": "FerryBattle",
+      "MapArt": "OldBellRoad",
+      "Act": 1,
+      "BattleOnly": false,
+      "Encounters": [
+        {
+          "Cards": [
+            8001922,
+            8002332,
+            0,
+            8002333,
+            8002334
+          ],
+          "Level": 29
+        }
+      ],
+      "PreviousStage": 8672,
+      "EnemyLevelReference": 32,
+      "EnemyLevelMaxIncrease": 9,
+      "EnemyLevelMaxDecrease": 6
+    },
+    {
+      "Id": 8674,
+      "TemplateId": 58,
+      "Level": 22,
+      "Line": "Character",
+      "StoryId": "extreme",
+      "StoryTitle": "拳痕未冷 · 石阶失踪案",
+      "MenuLabel": "魔王·背印武师",
+      "Title": "魔王·背印武师",
+      "Opening": "谁在找这枚印？我花整整一袋银子收来的。",
+      "Scene": "那些名字不是欠债的人。是他打算卖给擂主的人。",
+      "Goal": "击败持有拳馆印的武师。分开前排护卫和后排打手，别让他们一起起手。",
+      "BattleArt": "BellRoadBattle",
+      "MapArt": "OldBellRoad",
+      "Act": 1,
+      "BattleOnly": false,
+      "Encounters": [
+        {
+          "Cards": [
+            8002331,
+            8002332,
+            30128,
+            8002333,
+            8002334
+          ],
+          "Level": 31,
+          "Leader": 3
+        }
+      ],
+      "PreviousStage": 8673,
+      "EnemyLevelReference": 32,
+      "EnemyLevelMaxIncrease": 9,
+      "EnemyLevelMaxDecrease": 6,
+      "Boss": true,
+      "DailySweeps": 3,
+      "SweepAfterStage": 8674,
+      "ShareRepeatRewardLimit": true,
+      "ReplayReward": {
+        "Items": [
+          {
+            "Id": 205081296,
+            "Count": 1
+          }
+        ]
+      },
+      "FirstReward": {
+        "Items": [
+          {
+            "Id": 205081296,
+            "Count": 6
+          }
+        ]
+      }
+    },
+    {
+      "Id": 8675,
+      "TemplateId": 58,
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "extreme",
+      "StoryTitle": "拳痕未冷 · 空擂旧账",
+      "MenuLabel": "空擂·板下的名单",
+      "Title": "空擂·板下的名单",
+      "Opening": "赌契上的手印是我的。赌的是那年伤兵的一餐饭。后来这印落谁手里，我连问都没问。",
+      "Scene": "先把板下的名册拿出来。他们要是转卖过人，页脚会留下下家的记号。",
+      "Goal": "夺回擂台下被看守的名册。",
+      "BattleArt": "OldForgeBattle",
+      "MapArt": "OldBellRoad",
+      "Act": 2,
+      "BattleOnly": false,
+      "Encounters": [
+        {
+          "Cards": [
+            0,
+            8004812,
+            30018,
+            8004822,
+            0
+          ],
+          "Level": 34
+        }
+      ],
+      "PreviousStage": 8674,
+      "EnemyLevelReference": 35,
+      "EnemyLevelMaxIncrease": 9,
+      "EnemyLevelMaxDecrease": 6
+    },
+    {
+      "Id": 8676,
+      "TemplateId": 58,
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "extreme",
+      "StoryTitle": "拳痕未冷 · 空擂旧账",
+      "MenuLabel": "账房·双道门",
+      "Title": "账房·双道门",
+      "Opening": "攻破两道门。第一波处理后排，第二波保住前列。",
+      "Scene": "攻破两道门。第一波处理后排，第二波保住前列。",
+      "Goal": "攻破两道门。第一波处理后排，第二波保住前列。",
+      "BattleArt": "OldForgeBattle",
+      "MapArt": "OldBellRoad",
+      "Act": 2,
+      "BattleOnly": true,
+      "Encounters": [
+        {
+          "Cards": [
+            8004821,
+            0,
+            8004812,
+            0,
+            8004823
+          ],
+          "Level": 35
+        },
+        {
+          "Cards": [
+            8004811,
+            8004832,
+            8004822,
+            8004834,
+            0
+          ],
+          "Level": 35
+        }
+      ],
+      "PreviousStage": 8675,
+      "EnemyLevelReference": 35,
+      "EnemyLevelMaxIncrease": 9,
+      "EnemyLevelMaxDecrease": 6
+    },
+    {
+      "Id": 8677,
+      "TemplateId": 58,
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "extreme",
+      "StoryTitle": "拳痕未冷 · 空擂旧账",
+      "MenuLabel": "囚棚·松绑",
+      "Title": "囚棚·松绑",
+      "Opening": "我一进门就想喊师父。我怕师兄们听见，再怎么撑也要站起来。",
+      "Scene": "等他们走完，我再往外走。你替我数数，有几个人。",
+      "Goal": "抵挡追兵，给石生解开绳结争取时间。",
+      "BattleArt": "RainBridgeBattle",
+      "MapArt": "OldBellRoad",
+      "Act": 2,
+      "BattleOnly": false,
+      "Encounters": [
+        {
+          "Cards": [
+            8004831,
+            8006022,
+            0,
+            8006023,
+            8004835
+          ],
+          "Level": 37
+        }
+      ],
+      "PreviousStage": 8676,
+      "EnemyLevelReference": 35,
+      "EnemyLevelMaxIncrease": 9,
+      "EnemyLevelMaxDecrease": 6
+    },
+    {
+      "Id": 8678,
+      "TemplateId": 58,
+      "Level": 25,
+      "Line": "Character",
+      "StoryId": "extreme",
+      "StoryTitle": "拳痕未冷 · 空擂旧账",
+      "MenuLabel": "魔王·倒账擂主",
+      "Title": "魔王·倒账擂主",
+      "Opening": "新擂主押你会转头去追他。我押你会回去数人。",
+      "Scene": "回去站着，没人给你判输。",
+      "Goal": "击败擂主。可以先控住擂主，也可以绕开前排去切断支援。",
+      "BattleArt": "OldForgeBattle",
+      "MapArt": "OldBellRoad",
+      "Act": 2,
+      "BattleOnly": false,
+      "Encounters": [
+        {
+          "Cards": [
+            8006011,
+            0,
+            8006012,
+            0,
+            8006013
+          ],
+          "Level": 38
+        },
+        {
+          "Cards": [
+            8006021,
+            8006022,
+            30018,
+            8006023,
+            50118
+          ],
+          "Level": 39,
+          "Leader": 3
+        }
+      ],
+      "PreviousStage": 8677,
+      "EnemyLevelReference": 35,
+      "EnemyLevelMaxIncrease": 9,
+      "EnemyLevelMaxDecrease": 6,
+      "Boss": true,
+      "DailySweeps": 3,
+      "SweepAfterStage": 8678,
+      "ShareRepeatRewardLimit": true,
+      "ReplayReward": {
+        "Items": [
+          {
+            "Id": 205081296,
+            "Count": 2
+          }
+        ]
+      },
+      "FirstReward": {
+        "Items": [
+          {
+            "Id": 205081296,
+            "Count": 10
+          }
+        ]
+      }
+    },
+    {
+      "Id": 8679,
+      "TemplateId": 58,
+      "Level": 28,
+      "Line": "Character",
+      "StoryId": "extreme",
+      "StoryTitle": "拳痕未冷 · 拳馆开门",
+      "MenuLabel": "山门·贴榜的人",
+      "Title": "山门·贴榜的人",
+      "Opening": "我年轻的时候讨厌开门。人一进来就问这拳能卖多少，打输了能不能还手。",
+      "Scene": "我师兄从后巷回来，不用再贴着墙走。",
+      "Goal": "揭下封门榜，击退赶来封路的打手。",
+      "BattleArt": "SummitGateBattle",
+      "MapArt": "DawnAtWuriPeak",
+      "Act": 3,
+      "BattleOnly": false,
+      "Encounters": [
+        {
+          "Cards": [
+            8007611,
+            0,
+            8007612,
+            8007613,
+            8007614
+          ],
+          "Level": 41
+        }
+      ],
+      "PreviousStage": 8678,
+      "EnemyLevelReference": 38,
+      "EnemyLevelMaxIncrease": 9,
+      "EnemyLevelMaxDecrease": 6
+    },
+    {
+      "Id": 8680,
+      "TemplateId": 58,
+      "Level": 28,
+      "Line": "Character",
+      "StoryId": "extreme",
+      "StoryTitle": "拳痕未冷 · 拳馆开门",
+      "MenuLabel": "校场·截令",
+      "Title": "校场·截令",
+      "Opening": "打掉护送封门令的队伍，让开门的人有路可退。",
+      "Scene": "打掉护送封门令的队伍，让开门的人有路可退。",
+      "Goal": "打掉护送封门令的队伍，让开门的人有路可退。",
+      "BattleArt": "SummitGateBattle",
+      "MapArt": "DawnAtWuriPeak",
+      "Act": 3,
+      "BattleOnly": true,
+      "Encounters": [
+        {
+          "Cards": [
+            8007811,
+            0,
+            8007812,
+            8007813,
+            0
+          ],
+          "Level": 42
+        },
+        {
+          "Cards": [
+            0,
+            8007622,
+            8007823,
+            8007623,
+            8007824
+          ],
+          "Level": 43
+        }
+      ],
+      "PreviousStage": 8679,
+      "EnemyLevelReference": 38,
+      "EnemyLevelMaxIncrease": 9,
+      "EnemyLevelMaxDecrease": 6
+    },
+    {
+      "Id": 8681,
+      "TemplateId": 58,
+      "Level": 28,
+      "Line": "Character",
+      "StoryId": "extreme",
+      "StoryTitle": "拳痕未冷 · 拳馆开门",
+      "MenuLabel": "木桥·回头点名",
+      "Title": "木桥·回头点名",
+      "Opening": "那边放了两个空钱袋。有人想让你以为他们带着最后一个弟子跑了。",
+      "Scene": "坐着也算。你去扶他。我还没数我自己。",
+      "Goal": "打退桥上的伏兵，给弟子留下回馆的路。",
+      "BattleArt": "RainBridgeBattle",
+      "MapArt": "DawnAtWuriPeak",
+      "Act": 3,
+      "BattleOnly": false,
+      "Encounters": [
+        {
+          "Cards": [
+            8008212,
+            8008211,
+            0,
+            8008213,
+            8008223
+          ],
+          "Level": 44
+        }
+      ],
+      "PreviousStage": 8680,
+      "EnemyLevelReference": 38,
+      "EnemyLevelMaxIncrease": 9,
+      "EnemyLevelMaxDecrease": 6
+    },
+    {
+      "Id": 8682,
+      "TemplateId": 58,
+      "Level": 28,
+      "Line": "Character",
+      "StoryId": "extreme",
+      "StoryTitle": "拳痕未冷 · 拳馆开门",
+      "MenuLabel": "魔王·封门拳判",
+      "Title": "魔王·封门拳判",
+      "Opening": "我替谁跑过腿，那本账上都有。你要找人赔命，先排到我前头。",
+      "Scene": "石生，帮我把外头的门打开。你看好人。我只打一场。",
+      "Goal": "击退封门人。完成极魔篇后招募极魔 千甄拳，可继续前往夜守铸炉。",
+      "BattleArt": "SummitGateBattle",
+      "MapArt": "DawnAtWuriPeak",
+      "Act": 3,
+      "BattleOnly": false,
+      "Encounters": [
+        {
+          "Cards": [
+            8008221,
+            30018,
+            8008222,
+            10158,
+            8008223
+          ],
+          "Level": 46,
+          "Leader": 3
+        }
+      ],
+      "PreviousStage": 8681,
+      "EnemyLevelReference": 38,
+      "EnemyLevelMaxIncrease": 9,
+      "EnemyLevelMaxDecrease": 6,
+      "Boss": true,
+      "DailySweeps": 3,
+      "SweepAfterStage": 8682,
+      "ShareRepeatRewardLimit": true,
+      "ReplayReward": {
+        "Items": [
+          {
+            "Id": 205081296,
+            "Count": 3
+          }
+        ]
+      },
+      "FirstReward": {
+        "Card": 30161,
+        "Items": [
+          {
+            "Id": 205081296,
+            "Count": 12
+          }
+        ]
+      }
+    },
+    {
+      "Id": 8684,
+      "TemplateId": 58,
+      "Level": 35,
+      "Line": "Weapon",
+      "StoryId": "extremeForge",
+      "StoryTitle": "夜守铸炉 · 旧炉余火",
+      "MenuLabel": "旧炉·拾回风箱",
+      "Title": "旧炉·拾回风箱",
+      "Opening": "风箱是从里头折断的。你当年把旧坯埋进去的时候，没想过有天还要用吧？",
+      "Scene": "守火就准备护盾和救人。截料就带能打后排的人。我先把进炉的路清开。",
+      "Goal": "清出进炉的小路。之后可选择守火或截料，两条路线共享首胜奖励。",
+      "BattleArt": "OldForgeBattle",
+      "MapArt": "OldForgeBattle",
+      "Act": 0,
+      "BattleOnly": false,
+      "Encounters": [
+        {
+          "Cards": [
+            8004811,
+            8004812,
+            0,
+            8004813,
+            8006021
+          ],
+          "Level": 36
+        }
+      ],
+      "RouteOrder": 1,
+      "RequiredHero": 30161,
+      "RequiredHeroName": "极魔 千甄拳"
+    },
+    {
+      "Id": 8683,
+      "TemplateId": 58,
+      "Level": 35,
+      "Line": "Weapon",
+      "StoryId": "extremeForge",
+      "StoryTitle": "夜守铸炉 · 旧炉余火",
+      "MenuLabel": "旧炉余火·截料",
+      "Title": "旧炉余火·截料",
+      "Opening": "截料路线。击败后排运料头领。与守火共享一份拳甲坯和首道锻材。",
+      "Scene": "截料路线。击败后排运料头领。与守火共享一份拳甲坯和首道锻材。",
+      "Goal": "截料路线。击败后排运料头领。与守火共享一份拳甲坯和首道锻材。",
+      "BattleArt": "RainBridgeBattle",
+      "MapArt": "OldForgeBattle",
+      "Act": 0,
+      "BattleOnly": true,
+      "Encounters": [
+        {
+          "Cards": [
+            8006021,
+            8006022,
+            0,
+            8006023,
+            50118
+          ],
+          "Level": 43,
+          "Leader": 5
+        }
+      ],
+      "PreviousStage": 8684,
+      "RouteOrder": 2,
+      "RouteOrder": 3,
+      "RequiredHero": 30161,
+      "RequiredHeroName": "极魔 千甄拳",
+      "FirstReward": {
+        "ClaimKey": "bounty/extremeForge",
+        "EquipmentBlanks": [
+          1900041002
+        ]
+      }
+    },
+    {
+      "Id": 8691,
+      "TemplateId": 49,
+      "Level": 20,
+      "Line": "Character",
+      "StoryId": "trial",
+      "StoryTitle": "破境试锋",
+      "MenuLabel": "截锋",
+      "Title": "截锋",
+      "Opening": "前排武师会带队出拳。用控制打断攻势，或先切后排后再处理武师。",
+      "Scene": "前排武师会带队出拳。用控制打断攻势，或先切后排后再处理武师。",
+      "Goal": "前排武师会带队出拳。用控制打断攻势，或先切后排后再处理武师。",
+      "BattleArt": "OldForgeBattle",
+      "MapArt": "OldBellRoad",
+      "Act": 1,
+      "BattleOnly": true,
+      "Encounters": [
+        {
+          "Cards": [
+            8007621,
+            8007622,
+            30018,
+            8007623,
+            40118
+          ],
+          "Level": 43,
+          "Leader": 3
+        }
+      ],
+      "Trial": true,
+      "TrialLoanCards": [
+        30128,
+        30018,
+        10158,
+        40118,
+        60088
+      ],
+      "TrialLoanLevel": 58
+    },
+    {
+      "Id": 8692,
+      "TemplateId": 49,
+      "Level": 20,
+      "Line": "Character",
+      "StoryId": "trial",
+      "StoryTitle": "破境试锋",
+      "MenuLabel": "断援",
+      "Title": "断援",
+      "Opening": "后排有两名支援。先击倒一侧打开缺口，或用护盾顶过首轮再反打。",
+      "Scene": "后排有两名支援。先击倒一侧打开缺口，或用护盾顶过首轮再反打。",
+      "Goal": "后排有两名支援。先击倒一侧打开缺口，或用护盾顶过首轮再反打。",
+      "BattleArt": "OldForgeBattle",
+      "MapArt": "OldBellRoad",
+      "Act": 1,
+      "BattleOnly": true,
+      "Encounters": [
+        {
+          "Cards": [
+            0,
+            8008211,
+            30128,
+            10158,
+            60088
+          ],
+          "Level": 45,
+          "Leader": 4
+        }
+      ],
+      "Trial": true,
+      "TrialLoanCards": [
+        30018,
+        10158,
+        50118,
+        41288,
+        60088
+      ],
+      "TrialLoanLevel": 58
+    },
+    {
+      "Id": 8693,
+      "TemplateId": 49,
+      "Level": 20,
+      "Line": "Character",
+      "StoryId": "trial",
+      "StoryTitle": "破境试锋",
+      "MenuLabel": "守线",
+      "Title": "守线",
+      "Opening": "敌人分两波压进来。留出恢复内力的时间，或用速攻减少第二波承受的伤害。",
+      "Scene": "敌人分两波压进来。留出恢复内力的时间，或用速攻减少第二波承受的伤害。",
+      "Goal": "敌人分两波压进来。留出恢复内力的时间，或用速攻减少第二波承受的伤害。",
+      "BattleArt": "OldForgeBattle",
+      "MapArt": "OldBellRoad",
+      "Act": 1,
+      "BattleOnly": true,
+      "Encounters": [
+        {
+          "Cards": [
+            8007811,
+            0,
+            8007812,
+            0,
+            8007813
+          ],
+          "Level": 43
+        },
+        {
+          "Cards": [
+            8007822,
+            8007821,
+            10158,
+            8007823,
+            8007824
+          ],
+          "Level": 45,
+          "Leader": 3
+        }
+      ],
+      "Trial": true,
+      "TrialLoanCards": [
+        30128,
+        30018,
+        10158,
+        40118,
+        60088
+      ],
+      "TrialLoanLevel": 58
+    },
+    {
+      "Id": 8694,
+      "TemplateId": 49,
+      "Level": 20,
+      "Line": "Character",
+      "StoryId": "trial",
+      "StoryTitle": "破境试锋",
+      "MenuLabel": "夺灯",
+      "Title": "夺灯",
+      "Opening": "首领藏在侧翼。可以切侧翼速攻，也可以清理其余敌人，再集中打首领。",
+      "Scene": "首领藏在侧翼。可以切侧翼速攻，也可以清理其余敌人，再集中打首领。",
+      "Goal": "首领藏在侧翼。可以切侧翼速攻，也可以清理其余敌人，再集中打首领。",
+      "BattleArt": "OldForgeBattle",
+      "MapArt": "OldBellRoad",
+      "Act": 1,
+      "BattleOnly": true,
+      "Encounters": [
+        {
+          "Cards": [
+            8008221,
+            30018,
+            8008222,
+            8008213,
+            50118
+          ],
+          "Level": 46,
+          "Leader": 5
+        }
+      ],
+      "Trial": true,
+      "TrialLoanCards": [
+        30018,
+        10158,
+        50118,
+        41288,
+        60088
+      ],
+      "TrialLoanLevel": 58
+    }
+  ],
   "Stages": [
     {
       "Id": 8601,
@@ -32,14 +772,24 @@
       "BattleArt": "OldForgeBattle",
       "Level": 35,
       "RequiredHero": 30161,
+      "PreviousStage": 8684,
       "RequiredHeroName": "极魔 千甄拳",
       "Line": "Weapon",
-      "MenuLabel": "旧炉余火",
-      "Title": "极魔·旧炉余火",
-      "Opening": "千甄拳认出废炉门上的凿痕。那是他昔年习拳时留下的记号，炉底还压着一副未开刃的拳甲。",
-      "Scene": "守住炉口，夺回旧拳甲坯和锻材。千甄拳要亲手看看，这副拳甲还能不能承住他现在的拳。",
-      "Goal": "需要持有极魔 千甄拳。首胜取回拳甲坯和锻材，之后可从背包用原有锻造功能制成究极极魔拳甲。",
+      "StoryId": "extremeForge",
+      "StoryTitle": "夜守铸炉 · 旧炉余火",
+      "MenuLabel": "夜守铸炉·守火",
+      "Title": "旧炉余火·守火",
+      "Opening": "火候已到，千甄拳留下扶风箱。你得守住旧炉，直到坯子能够出炉。",
+      "Scene": "堵住炉门，打散分批进攻的敌人。",
+      "Goal": "守火路线。撑过三波来敌，建议用护盾、治疗和控制。两条路线共享拳甲坯和首道锻材的首胜奖励。",
+      "BattleOnly": true,
+      "Encounters": [
+        { "Cards": [0, 8004811, 8004812, 8004813, 0], "Level": 37 },
+        { "Cards": [8004821, 30018, 0, 8004823, 8004822], "Level": 40 },
+        { "Cards": [8004831, 8004832, 8004833, 8004834, 10158], "Level": 42, "Leader": 3 }
+      ],
       "FirstReward": {
+        "ClaimKey": "bounty/extremeForge",
         "EquipmentBlanks": [
           1900041002
         ]
@@ -720,525 +1470,6 @@
           }
         ]
       }
-    }
-  ],
-  "HongPreviewStages": [
-    {
-      "Id": 8641,
-      "TemplateId": 26,
-      "BattleArt": "BellRoadBattle",
-      "Level": 25,
-      "Line": "Character",
-      "StoryId": "hong",
-      "StoryTitle": "洪玄公篇 · 山雨护徒",
-      "Act": 1,
-      "MenuLabel": "雨打石阶",
-      "Title": "雨打石阶",
-      "Opening": "无日峰雨势骤急，山道上有个老人扶着两名伤者。",
-      "Scene": "老人让你替他们拦一息，他先给伤者扎紧布带。",
-      "Goal": "击退山道搜兵。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "MapArt": "OldBellRoad"
-    },
-    {
-      "Id": 8642,
-      "TemplateId": 27,
-      "BattleArt": "BellRoadBattle",
-      "Level": 25,
-      "Line": "Character",
-      "StoryId": "hong",
-      "StoryTitle": "洪玄公篇 · 山雨护徒",
-      "Act": 1,
-      "MenuLabel": "石阶截哨",
-      "Title": "石阶截哨",
-      "Opening": "搜兵准备绕到伤者身后。",
-      "Scene": "贴着石阶截住先行的斥候。",
-      "Goal": "先压制斥候，再处理后续援兵。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8641,
-      "BattleOnly": true
-    },
-    {
-      "Id": 8643,
-      "TemplateId": 28,
-      "BattleArt": "BellRoadBattle",
-      "Level": 25,
-      "Line": "Character",
-      "StoryId": "hong",
-      "StoryTitle": "洪玄公篇 · 山雨护徒",
-      "Act": 1,
-      "MenuLabel": "钟绳上的血",
-      "Title": "钟绳上的血",
-      "Opening": "后山老钟还在，钟绳已被人割断一半。",
-      "Scene": "旧钟敲两下是集合，敲三下则是下山。",
-      "Goal": "清出钟楼，让撤离信号传到内院。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8642
-    },
-    {
-      "Id": 8644,
-      "TemplateId": 33,
-      "BattleArt": "BellRoadBattle",
-      "Level": 25,
-      "Line": "Character",
-      "StoryId": "hong",
-      "StoryTitle": "洪玄公篇 · 山雨护徒",
-      "Act": 1,
-      "MenuLabel": "钟楼封锁",
-      "Title": "钟楼封锁",
-      "Opening": "封路头目循着钟声带人上山。",
-      "Scene": "老人守住钟绳，把钟楼前的退路交给你。",
-      "Goal": "魔王关。可以先控住前排护卫，也可以集中打后排头目。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8643,
-      "Boss": true,
-      "SweepAfterStage": 8652,
-      "DailySweeps": 3,
-      "ShareRepeatRewardLimit": true,
-      "ReplayReward": {
-        "Items": [
-          {
-            "Id": 1900041001,
-            "Count": 1
-          }
-        ]
-      },
-      "FirstReward": {
-        "Items": [
-          {
-            "Id": 1900041001,
-            "Count": 5
-          }
-        ]
-      },
-      "ThreeStarReward": {
-        "Items": [
-          {
-            "Id": 1900041001,
-            "Count": 1
-          }
-        ]
-      }
-    },
-    {
-      "Id": 8645,
-      "TemplateId": 34,
-      "BattleArt": "RainBridgeBattle",
-      "Level": 25,
-      "Line": "Character",
-      "StoryId": "hong",
-      "StoryTitle": "洪玄公篇 · 后山留灯",
-      "Act": 2,
-      "MenuLabel": "灯移到低处",
-      "Title": "灯移到低处",
-      "Opening": "过北桥须留灯，但亮处也会暴露伤者。",
-      "Scene": "老人决定把灯挪到桥栏底下，只照脚边。",
-      "Goal": "护住灯下的撤离队伍。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "MapArt": "DawnAtWuriPeak",
-      "PreviousStage": 8644
-    },
-    {
-      "Id": 8646,
-      "TemplateId": 35,
-      "BattleArt": "RainBridgeBattle",
-      "Level": 25,
-      "Line": "Character",
-      "StoryId": "hong",
-      "StoryTitle": "洪玄公篇 · 后山留灯",
-      "Act": 2,
-      "MenuLabel": "桥下绕兵",
-      "Title": "桥下绕兵",
-      "Opening": "追兵顺着水沟绕过桥面。",
-      "Scene": "在他们接近撤离队伍之前截断这股援兵。",
-      "Goal": "守住桥下通道。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8645,
-      "BattleOnly": true
-    },
-    {
-      "Id": 8647,
-      "TemplateId": 38,
-      "BattleArt": "RainBridgeBattle",
-      "Level": 25,
-      "Line": "Character",
-      "StoryId": "hong",
-      "StoryTitle": "洪玄公篇 · 后山留灯",
-      "Act": 2,
-      "MenuLabel": "渡口回身",
-      "Title": "渡口回身",
-      "Opening": "最后几名弟子已上桥，有人想折返找同门。",
-      "Scene": "洪玄公请你替他听听，桥另一头还有没有人应声。",
-      "Goal": "清理桥头，确认弟子全部撤过桥。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8646
-    },
-    {
-      "Id": 8648,
-      "TemplateId": 43,
-      "BattleArt": "RainBridgeBattle",
-      "Level": 25,
-      "Line": "Character",
-      "StoryId": "hong",
-      "StoryTitle": "洪玄公篇 · 后山留灯",
-      "Act": 2,
-      "MenuLabel": "北桥拒敌",
-      "Title": "北桥拒敌",
-      "Opening": "秦义绝的人追到桥头，带队者要夺走撤离名册。",
-      "Scene": "洪玄公把名册交给你，请你与他一起守到最后一人过桥。",
-      "Goal": "魔王关。首胜招募孤擎万钧 洪玄公。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8647,
-      "Boss": true,
-      "SweepAfterStage": 8652,
-      "DailySweeps": 3,
-      "ShareRepeatRewardLimit": true,
-      "ReplayReward": {
-        "Items": [
-          {
-            "Id": 1900041001,
-            "Count": 2
-          }
-        ]
-      },
-      "FirstReward": {
-        "Card": 1900040001,
-        "Items": [
-          {
-            "Id": 1900041001,
-            "Count": 4
-          }
-        ]
-      },
-      "ThreeStarReward": {
-        "Items": [
-          {
-            "Id": 1900041001,
-            "Count": 2
-          }
-        ]
-      }
-    },
-    {
-      "Id": 8649,
-      "TemplateId": 45,
-      "BattleArt": "SummitGateBattle",
-      "Level": 25,
-      "Line": "Character",
-      "StoryId": "hong",
-      "StoryTitle": "洪玄公篇 · 一人守门",
-      "Act": 3,
-      "MenuLabel": "门后留路",
-      "Title": "门后留路",
-      "Opening": "撤离完成，通往山门的旧道旁只剩三盏灯。",
-      "Scene": "洪玄公请你清通旁道，免得后来的人重蹈覆辙。",
-      "Goal": "清理山门侧道。首通得 5 张碎片。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "MapArt": "DawnAtWuriPeak",
-      "PreviousStage": 8648,
-      "BattleOnly": true,
-      "FirstReward": {
-        "Items": [
-          {
-            "Id": 1900041001,
-            "Count": 5
-          }
-        ]
-      }
-    },
-    {
-      "Id": 8650,
-      "TemplateId": 46,
-      "BattleArt": "SummitGateBattle",
-      "Level": 25,
-      "Line": "Character",
-      "StoryId": "hong",
-      "StoryTitle": "洪玄公篇 · 一人守门",
-      "Act": 3,
-      "MenuLabel": "雨停之前",
-      "Title": "雨停之前",
-      "Opening": "洪玄公听见山门外的人正等他说出鬼天剑下落。",
-      "Scene": "他让你带着名册先走，自己还想再听一遍下山口令。",
-      "Goal": "守住石廊，清掉冲进山门的先头队伍。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8649
-    },
-    {
-      "Id": 8651,
-      "TemplateId": 48,
-      "BattleArt": "SummitGateBattle",
-      "Level": 25,
-      "Line": "Character",
-      "StoryId": "hong",
-      "StoryTitle": "洪玄公篇 · 一人守门",
-      "Act": 3,
-      "MenuLabel": "空阶上的最后一阵",
-      "Title": "空阶上的最后一阵",
-      "Opening": "雨声盖住了脚步，最后一拨追兵已经登阶。",
-      "Scene": "拦住侧翼，给山门留下决战的空地。",
-      "Goal": "击退山门外最后一拨援兵。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8650,
-      "BattleOnly": true
-    },
-    {
-      "Id": 8652,
-      "TemplateId": 49,
-      "BattleArt": "SummitGateBattle",
-      "Level": 25,
-      "Line": "Character",
-      "StoryId": "hong",
-      "StoryTitle": "洪玄公篇 · 一人守门",
-      "Act": 3,
-      "MenuLabel": "一人守山门",
-      "Title": "一人守山门",
-      "Opening": "鬼天剑的追兵到了。洪玄公站在空山门前，头一回让你看见他松开双手。",
-      "Scene": "打退攻山的首领，守到山下传来三声钟响。",
-      "Goal": "终幕魔王。首胜给 10 张碎片，并开放三个魔王的碎片扫荡。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8651,
-      "Boss": true,
-      "SweepAfterStage": 8652,
-      "DailySweeps": 3,
-      "ShareRepeatRewardLimit": true,
-      "ReplayReward": {
-        "Items": [
-          {
-            "Id": 1900041001,
-            "Count": 3
-          }
-        ]
-      },
-      "FirstReward": {
-        "Items": [
-          {
-            "Id": 1900041001,
-            "Count": 10
-          }
-        ]
-      },
-      "ThreeStarReward": {
-        "Items": [
-          {
-            "Id": 1900041001,
-            "Count": 3
-          }
-        ]
-      }
-    },
-    {
-      "Id": 8661,
-      "TemplateId": 34,
-      "BattleArt": "OldForgeBattle",
-      "Level": 35,
-      "Line": "Weapon",
-      "StoryId": "hong-forge",
-      "StoryTitle": "洪玄公专武 · 孤擎遗锻",
-      "Act": 1,
-      "MenuLabel": "旧锻室开门",
-      "Title": "旧锻室开门",
-      "Opening": "山门重开，洪玄公带你去找弟子们昔日学徒用的旧锻室。",
-      "Scene": "炉子封死了，门缝里还卡着半张炉图。",
-      "Goal": "赶走占住旧室的散兵，取回半张炉图。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "MapArt": "OldBellRoad",
-      "RequiredHero": 1900040001,
-      "RequiredHeroName": "孤擎万钧 洪玄公"
-    },
-    {
-      "Id": 8662,
-      "TemplateId": 36,
-      "BattleArt": "OldForgeBattle",
-      "Level": 35,
-      "Line": "Weapon",
-      "StoryId": "hong-forge",
-      "StoryTitle": "洪玄公专武 · 孤擎遗锻",
-      "Act": 1,
-      "MenuLabel": "水槽试火",
-      "Title": "水槽试火",
-      "Opening": "旧图上缺进风口一角，墙边水槽还有前人试火的痕迹。",
-      "Scene": "守住汲水路，让洪玄公重新试火。",
-      "Goal": "打退水槽边的小队，首通领耳环坯和首道材料。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8661,
-      "RequiredHero": 1900040001,
-      "RequiredHeroName": "孤擎万钧 洪玄公",
-      "BattleOnly": true,
-      "FirstReward": {
-        "EquipmentBlanks": [
-          1900044290
-        ]
-      },
-      "HongForgeReward": true
-    },
-    {
-      "Id": 8663,
-      "TemplateId": 39,
-      "BattleArt": "RainBridgeBattle",
-      "Level": 35,
-      "Line": "Weapon",
-      "StoryId": "hong-forge",
-      "StoryTitle": "洪玄公专武 · 孤擎遗锻",
-      "Act": 1,
-      "MenuLabel": "矿道夺铁",
-      "Title": "矿道夺铁",
-      "Opening": "山铁被搬进旧矿道，守矿人正打算把它混进渣车。",
-      "Scene": "洪玄公认出弟子留下的刻痕，要你先护住矿道出口。",
-      "Goal": "魔王关。首通领项链坯；支线通关后可扫荡前段锻材。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8662,
-      "RequiredHero": 1900040001,
-      "RequiredHeroName": "孤擎万钧 洪玄公",
-      "Boss": true,
-      "SweepAfterStage": 8666,
-      "DailySweeps": 3,
-      "ShareRepeatRewardLimit": true,
-      "ReplayReward": {
-        "Items": [
-          {
-            "Id": 260000157,
-            "Count": 3
-          },
-          {
-            "Id": 260000158,
-            "Count": 3
-          },
-          {
-            "Id": 260000100,
-            "Count": 1
-          }
-        ]
-      },
-      "FirstReward": {
-        "EquipmentBlanks": [
-          1900044291
-        ]
-      },
-      "HongForgeReward": true
-    },
-    {
-      "Id": 8664,
-      "TemplateId": 41,
-      "BattleArt": "OldForgeBattle",
-      "Level": 35,
-      "Line": "Weapon",
-      "StoryId": "hong-forge",
-      "StoryTitle": "洪玄公专武 · 孤擎遗锻",
-      "Act": 1,
-      "MenuLabel": "冷水里的记号",
-      "Title": "冷水里的记号",
-      "Opening": "铁送回炉前，洪玄公在废坯上发现一个熟悉的刻字。",
-      "Scene": "他要重做最里侧那道扣眼，免得拳甲伤到用它的人。",
-      "Goal": "保住引水渠，让旧锻室恢复运转。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8663,
-      "RequiredHero": 1900040001,
-      "RequiredHeroName": "孤擎万钧 洪玄公"
-    },
-    {
-      "Id": 8665,
-      "TemplateId": 44,
-      "BattleArt": "OldForgeBattle",
-      "Level": 35,
-      "Line": "Weapon",
-      "StoryId": "hong-forge",
-      "StoryTitle": "洪玄公专武 · 孤擎遗锻",
-      "Act": 1,
-      "MenuLabel": "炉门外三步",
-      "Title": "炉门外三步",
-      "Opening": "炉温已经起来，几股追兵想趁此时夺门。",
-      "Scene": "你替他守住炉门外三步，不让战斗波及风箱。",
-      "Goal": "守住炉门，击退搅炉的散兵。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8664,
-      "RequiredHero": 1900040001,
-      "RequiredHeroName": "孤擎万钧 洪玄公",
-      "BattleOnly": true
-    },
-    {
-      "Id": 8666,
-      "TemplateId": 58,
-      "BattleArt": "OldForgeBattle",
-      "Level": 35,
-      "Line": "Weapon",
-      "StoryId": "hong-forge",
-      "StoryTitle": "洪玄公专武 · 孤擎遗锻",
-      "Act": 1,
-      "MenuLabel": "最后一炉",
-      "Title": "最后一炉",
-      "Opening": "最后一道落锤之前，领头的抢炉人来到院外。",
-      "Scene": "洪玄公请你守外炉，他这次会等你报平安再落锤。",
-      "Goal": "终幕魔王。首通领拳甲坯和首道材料，开放两个魔王的锻材扫荡。",
-      "EnemyLevelReference": 45,
-      "EnemyLevelMaxIncrease": 10,
-      "EnemyLevelMaxDecrease": 5,
-      "PreviousStage": 8665,
-      "RequiredHero": 1900040001,
-      "RequiredHeroName": "孤擎万钧 洪玄公",
-      "Boss": true,
-      "SweepAfterStage": 8666,
-      "DailySweeps": 3,
-      "ShareRepeatRewardLimit": true,
-      "ReplayReward": {
-        "Items": [
-          {
-            "Id": 260000053,
-            "Count": 3
-          },
-          {
-            "Id": 260000054,
-            "Count": 3
-          },
-          {
-            "Id": 260000254,
-            "Count": 1
-          },
-          {
-            "Id": 1900041001,
-            "Count": 2
-          }
-        ]
-      },
-      "FirstReward": {
-        "EquipmentBlanks": [
-          1900044292
-        ]
-      },
-      "HongForgeReward": true
     }
   ]
 }

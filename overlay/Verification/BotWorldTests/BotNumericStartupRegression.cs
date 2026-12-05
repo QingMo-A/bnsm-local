@@ -35,7 +35,7 @@ internal static class BotNumericStartupRegression
         Check(human.SequenceEqual(File.ReadAllBytes(Path.Combine(files,"players-before.json"))),"Native bot edits leave human save bytes unchanged");
         var host=typeof(EmbeddedServer).Assembly.GetType("Bnsm.UnityHost.Host",true)!;
         byte[] archive=File.ReadAllBytes("I:/BnsmModernWork/Builds/PhoneServer/server-content.zip");
-        Task Start()=> (Task)host.GetMethod("Start")!.Invoke(null,new object[]{archive,Path.Combine(files,"EmbeddedServer"),evidence})!;
+        Task Start()=> (Task)host.GetMethod("Start")!.Invoke(null,new object[]{archive,Path.Combine(files,"EmbeddedServer"),evidence,Type.Missing})!;
         Task Stop()=> (Task)host.GetMethod("Stop")!.Invoke(null,null)!;
         bool Ready()=> (bool)host.GetProperty("Ready")!.GetValue(null)!;
         int Count(){using var doc=JsonDocument.Parse(File.ReadAllBytes(path));return doc.RootElement.GetProperty("Bots").GetArrayLength();}
@@ -68,7 +68,7 @@ internal static class BotNumericStartupRegression
             string importedFiles=imported.RootElement.GetProperty("files").GetString()!, importedDirectory=imported.RootElement.GetProperty("directory").GetString()!;
             SaveWorkspace.ValidateData(importedDirectory);
             Check(human.SequenceEqual(File.ReadAllBytes(Path.Combine(importedDirectory,"players.json"))),"Manager import preserves real human progress bytes before startup");
-            async Task OpenImported()=>await (Task)host.GetMethod("Start")!.Invoke(null,new object[]{archive,Path.Combine(importedFiles,"EmbeddedServer"),Path.Combine(importedFiles,"embedded-state.json")})!;
+            async Task OpenImported()=>await (Task)host.GetMethod("Start")!.Invoke(null,new object[]{archive,Path.Combine(importedFiles,"EmbeddedServer"),Path.Combine(importedFiles,"embedded-state.json"),Type.Missing})!;
             try{
                 await OpenImported();Check(Ready(),"Full embedded host initializes the native manager-imported populated save");await Stop();
                 using(var world=JsonDocument.Parse(File.ReadAllBytes(Path.Combine(importedDirectory,"bot-world.json"))))

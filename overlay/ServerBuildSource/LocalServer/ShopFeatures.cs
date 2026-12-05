@@ -122,6 +122,7 @@ internal sealed partial class ProtocolRouter
                 var query=((GsGetIngameShopSellingListRequest)request!).shopId;
                 var selling=new GsGetIngameShopSellingListOk();
                 if(query.Count>=2 && query[1]==FullShopCatalog.QueryMarker) {
+                    if(!LocalContentPackages.LocalToolsEnabled)return Invalid("大佬商店模组未启用");
                     if(!BossMarket(query[0]) || query.Count>FullShopCatalog.PageSize+2)return Invalid("invalid full-shop page");
                     var selected=query.Skip(2).ToArray();
                     if(selected.Distinct().Count()!=selected.Length || selected.Any(x=>!FullShop.Goods.ContainsKey(x)))return Invalid("unknown full-shop goods");

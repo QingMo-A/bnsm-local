@@ -15,7 +15,7 @@ internal static class ActivityExpansionRegression
     {
         string folder=Path.Combine("I:/BnsmModernWork/Verification","activity-expansion-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
         var checks=new List<string>();void Check(bool pass,string message){if(!pass)throw new InvalidDataException(message);checks.Add(message);Console.WriteLine("PASS "+message);}
-        var catalog=new ActivityCatalog(root);Check(catalog.Events.Count==11&&catalog.Events.Sum(e=>e.Goals.Count)==36,"Eleven playable activities with 36 reward goals");
+        var catalog=new ActivityCatalog(root);Check(catalog.Events.Count==12&&catalog.Events.Sum(e=>e.Goals.Count)==39,"Twelve playable activities with 39 reward goals");
         var legacy=new LocalActivityState{Day=AttendanceRules.DayIndex(ProtocolRouter.Now),Week=(AttendanceRules.DayIndex(ProtocolRouter.Now)+3)/7};legacy.PermanentClaims.Add("900005/1");
         ProtocolRouter.RefreshActivityDay(legacy,ProtocolRouter.Now);Check(legacy.Total["LOGIN"]==1&&legacy.PermanentClaims.Contains("900005/1"),"Legacy saves start today's lifetime attendance without losing growth claims");
         ProtocolRouter.RefreshActivityDay(legacy,ProtocolRouter.Now);Check(legacy.Total["LOGIN"]==1,"Repeated reads do not add lifetime login days");
@@ -26,9 +26,14 @@ internal static class ActivityExpansionRegression
             GsReceivePromotionRewardRequest Claim(uint e,uint g)=>new(){eventId=e,dataId=g,promotionType=BscTable.PROMOTION_TYPE.PROMOTION_TYPE_CONTENTS_MISSION};
             async Task<GsGetPromotionUserInfoOk> Info()=>await peer.Request<GsGetPromotionUserInfoOk>(GameServerCommand.GS_GET_PROMOTION_USER_INFO_REQUEST,new GsGetPromotionUserInfoRequest());
             var defs=await peer.Request<GsGetDebugPromotionInfoOk>(GameServerCommand.GS_GET_DEBUG_PROMOTION_DATA_REQUEST,new GsGetDebugPromotionInfoRequest());
-            Check(defs.totalCount==11&&defs.currentCount==11&&defs.promotionDataList.Select(e=>e.Id).Distinct().Count()==11,"Native multipart definitions reassemble all eleven activities without truncation");
+            Check(defs.totalCount==21&&defs.currentCount==21&&defs.promotionDataList.Select(e=>e.Id).Distinct().Count()==21&&
+                defs.promotionDataList.Any(e=>e.Id==LocalStoryChapter.BountyEvent)&&defs.promotionDataList.Any(e=>e.Id==LocalFestivalInfo.EventId)&&
+                defs.promotionDataList.Any(e=>e.Id==LocalFivefoldTrials.EventId)&&defs.promotionDataList.Any(e=>e.Id==LocalWaterNoteActivity.EventId)&&
+                defs.promotionDataList.Any(e=>e.Id==LocalRechargeActivity.EventId),
+                "Native multipart definitions include all restored activities, the festival and the bounty board: " +
+                defs.totalCount + "/" + defs.currentCount + "/" + defs.promotionDataList.Count);
             var parts=LocalRuntime.SerializeReplyParts(defs).ToArray();Check(parts.All(b=>b.Length+WireCodec.HeaderSize<=WireCodec.MaxPacketSize),"Every activity frame fits the legacy 8 KiB limit");
-            Check(LocalRuntime.SerializeReplyParts(await Info()).Single().Length+WireCodec.HeaderSize<=WireCodec.MaxPacketSize,"All 36 progress rows fit one native progress reply");
+            Check(LocalRuntime.SerializeReplyParts(await Info()).Single().Length+WireCodec.HeaderSize<=WireCodec.MaxPacketSize,"All 39 progress rows fit one native progress reply");
             foreach(var e in catalog.Events.Where(e=>e.Id>=900006))foreach(var g in e.Goals) {
                 Check(g.Rewards.Where(r=>r.Type=="ITEM").All(r=>runtime.Catalog.ItemsById.ContainsKey(r.Id)),"Original reward IDs exist: "+e.Id+"/"+g.Id);
                 var shown=defs.promotionDataList.Single(x=>x.Id==e.Id).PromotionInfoList.Single(x=>x.DataId==g.Id);
@@ -54,12 +59,12 @@ internal static class ActivityExpansionRegression
                 before=State();var bytes=peer.LastPayload.ToArray();await peer.Request<GsReceivePromotionRewardOk>(GameServerCommand.GS_RECEIVE_PROMOTION_REWARD_REQUEST,req,retry:true);Check(State()==before&&bytes.SequenceEqual(peer.LastPayload),"Retry is receipt-safe: "+e.Id+"/"+g.Id);
                 await peer.Request<FailPacket>(GameServerCommand.GS_RECEIVE_PROMOTION_REWARD_REQUEST,Claim(e.Id,g.Id),success:false);Check(State()==before,"Fresh duplicate claim is rejected: "+e.Id+"/"+g.Id);
             }
-            var info=await Info();Check(info.promotionRewardInfo.Count(x=>x.eventId>=900006&&x.status==1)==22,"All restored gifts refresh to native claimed state");
+            var info=await Info();Check(info.promotionRewardInfo.Count(x=>x.eventId>=900006&&x.status==1)==25,"All restored and new gifts refresh to native claimed state");
             p.Level=1;defs=await peer.Request<GsGetDebugPromotionInfoOk>(GameServerCommand.GS_GET_DEBUG_PROMOTION_DATA_REQUEST,new GsGetDebugPromotionInfoRequest());Check(defs.promotionDataList.All(e=>e.Id is not (900007 or 900008 or 900009 or 900010)),"Low-level characters cannot see locked mode activities");p.Level=99;
             runtime.Store.Save();
         }
         await using(var runtime=new LocalRuntime(root,Path.Combine(folder,"saves"),0,0,0,false)) {
-            var p=runtime.Store.All().Single();Check(p.Activities.PermanentClaims.Count(x=>x.StartsWith("900006/"))==7&&p.Activities.WeeklyClaims.Count==12,"Restored login and weekly claims survive server restart");
+            var p=runtime.Store.All().Single();Check(p.Activities.PermanentClaims.Count(x=>x.StartsWith("900006/"))==7&&p.Activities.WeeklyClaims.Count==15,"Restored login and weekly claims survive server restart");
             var sunday=(ulong)new DateTimeOffset(2026,11,8,23,59,0,TimeSpan.FromHours(8)).ToUnixTimeSeconds();
             ProtocolRouter.RefreshActivityDay(p.Activities,sunday);p.Activities.WeeklyClaims.Add("900007/1");p.Activities.Weekly["MCT_ENTER_RANKING_PVP"]=7;
             ProtocolRouter.RefreshActivityDay(p.Activities,sunday+120);Check(p.Activities.WeeklyClaims.Count==0&&p.Activities.Weekly.GetValueOrDefault("MCT_ENTER_RANKING_PVP")==0&&p.Activities.PermanentClaims.Count(x=>x.StartsWith("900006/"))==7,"Monday resets weekly objectives while keeping one-time login claims");

@@ -76,8 +76,11 @@ internal static class GuildBotRegression
             ulong next=now+86400;runtime.Router.GuildBotTick(next);
             Check(otherGuild.Members[uid].Contribution>0&&activity.ContributionDay==ProtocolRouter.TowerDay(next),"A later day permits the new guild's normal daily activity");
             uint beforeSkip=otherGuild.Members[uid].Contribution,donationCount=otherGuild.DonationCount;runtime.Router.GuildBotTick(next+7*86400);
-            Check(otherGuild.DonationCount==donationCount+1&&otherGuild.Members[uid].Contribution==beforeSkip*2,"Returning after a week grants only the current day's work, not seven fabricated offline donations");
-            Check(otherGuild.Members[uid].WeeklyContribution==beforeSkip,"Weekly contribution resets separately from lifetime contribution");
+            uint currentWork=runtime.Router.GuildBotContributionPoints(uid,runtime.Router.Bots.Find(uid)!.Profile.Level,ProtocolRouter.TowerDay(next+7*86400));
+            Check(otherGuild.DonationCount==donationCount+1&&otherGuild.Members[uid].Contribution==beforeSkip+currentWork,"Returning after a week grants only the current day's work, not seven fabricated offline donations");
+            Check(otherGuild.Members[uid].WeeklyContribution==currentWork,"Weekly contribution resets separately from lifetime contribution");
+            var rolls=Enumerable.Range(0,30).Select(i=>runtime.Router.GuildBotContributionPoints(uid,99,ProtocolRouter.TowerDay(next)+(ulong)i)).ToArray();
+            Check(rolls.All(x=>x>=60&&x<=250)&&rolls.Distinct().Count()>1,"Daily NPC contributions are increased and vary across days within original high-tier amounts");
             attendance=activity.AttendanceDay;contributed=otherGuild.Members[uid].Contribution;
             Check(JsonSerializer.Serialize(runtime.Router.Bots.All())==residents,"Guild work leaves resident identities, combat loadouts and world inventories unchanged");
             runtime.Store.Save();

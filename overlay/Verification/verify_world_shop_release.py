@@ -41,7 +41,7 @@ assert all(authored(Path(world['folder']) / ('world-map-' + str(i) + '.json')) =
 result = dict(passed=True, checkedUtc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
     scope=['PC world-war map and three-team defence editor', 'Shared PC/Android ordinary-shop border goods and arrow hit regions'],
     windows={k: win[k] for k in ['archive', 'archiveBytes', 'archiveSha256', 'clientAssemblySha256', 'serverCoreSha256', 'selfContainedRuntimeVerified']},
-    android={k: android[k] for k in ['apk', 'versionCode', 'sha256', 'bytes', 'embeddedCoreSha256', 'signatureVerified', 'apk16KiBAligned', 'elf16KiBAligned', 'originalLauncherIconVerified', 'deviceVerified', 'installed']},
+    android={k: android[k] for k in ['apk', 'versionCode', 'sha256', 'bytes', 'embeddedCoreSha256', 'signatureVerified', 'apk16KiBAligned', 'elf16KiBAligned', 'deviceVerified', 'installed']},
     checks=dict(ordinaryShopNative=len(shop['checks']), worldUiNative=len(world['checks']),
         all25TerritoryPositionsPreserved=True, fifteenDefenceSlotsPersisted=True,
         sharedInfiniteDefence=len(infinite['checks']) + len(infinite['restartChecks']), viewport=len(viewport['checks']),

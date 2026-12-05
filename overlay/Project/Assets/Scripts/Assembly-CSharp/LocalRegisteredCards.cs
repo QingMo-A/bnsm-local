@@ -43,12 +43,19 @@ internal static class LocalRegisteredCards
     {
         var entry = LocalCardRegistry.FindSkill(id);
         bool prototype = LocalOriginalCardDefinition.IsSkill(id);
-        if (entry == null && !prototype) return original(id, constCache);
+        bool data = LocalDataMods.HasRow("Skill", id);
+        if (entry == null && !prototype && !data) return original(id, constCache);
         if (!Skills.TryGetValue(id, out var skill))
         {
-            skill = prototype
+            skill = entry == null && !prototype ? original(id, true) : prototype
                 ? LocalCardRegistry.CreatePrototypeSkill(id, originalCard, template => original(template, true))
                 : entry.CreateSkill(id, template => original(template, true), originalCard);
+            if (data)
+            {
+                var source = skill;
+                skill = LocalDataMods.Apply("Skill", id, template => template == id ? source :
+                    LocalCardRegistry.FindSkill(template) is LocalCardRegistry.Entry registered ? registered.CreateSkill(template, key => original(key, true), originalCard) : original(template, true));
+            }
             Skills.Add(id, skill);
         }
         return skill;
@@ -58,7 +65,13 @@ internal static class LocalRegisteredCards
     {
         if (!Effects.TryGetValue(id, out var effect))
         {
-            effect = entry.CreateEffect(id, original);
+            effect = entry == null ? original(id) : entry.CreateEffect(id, original);
+            if (LocalDataMods.HasRow("Effect", id))
+            {
+                var source = effect;
+                effect = LocalDataMods.Apply("Effect", id, template => template == id ? source :
+                    LocalCardRegistry.FindEffect(template) is LocalCardRegistry.Entry registered ? registered.CreateEffect(template, original) : original(template));
+            }
             effect.Update();
             Effects.Add(id, effect);
         }
@@ -90,6 +103,13 @@ internal static class LocalRegisteredCards
 
     internal static string CardFacePath(CardData card, int skinId)
     {
+        if (LocalMode.Enabled && LocalCosmeticSkins.Find(skinId) is var cosmetic && cosmetic != null && cosmetic.Available && card?.EvolveFirstAncestor == cosmetic.AncestorId)
+            return cosmetic.PortraitPath;
+        if (LocalMode.Enabled && skinId == 0 && card != null && LocalDataMods.PortraitFor(card.Id) is var portrait && portrait != null) return portrait.Key;
+        if (LocalMode.Enabled && skinId != 0 && LocalModPortraits.Find(card, skinId) is var skinPortrait && skinPortrait != null) return skinPortrait.Key;
+        if (LocalMode.Enabled && skinId == LocalQinSkin.Id && LocalQinSkin.Available &&
+            card?.EvolveFirstAncestor == LocalQinSkin.AncestorId)
+            return LocalQinSkin.CutoutPath;
         if (!LocalMode.Enabled || card == null || skinId != 0 || LocalCardRegistry.FindExtensionForCard(card.Id) is not LocalCardRegistry.Entry entry)
             return null;
         return entry.ArtPrefix + "/" + card.CardSmall;
@@ -101,12 +121,33 @@ internal static class LocalRegisteredCards
         bool selected = false, bool softEdges = false, bool battleAttack = false)
     {
         if (widget == null) return false;
+        if (LocalMode.Enabled && LocalCosmeticSkins.Apply(widget, card, skinId, area, fullBody, selected, softEdges, battleAttack)) return true;
+        if (LocalMode.Enabled && LocalModPortraits.Apply(widget, card, skinId, area, fullBody, selected, softEdges, battleAttack)) return true;
         string path = CardFacePath(card, skinId);
         var texture = path == null ? null : AssetManager.Load(path, typeof(Texture)) as Texture;
         if (texture == null)
         {
             widget.ClearPortraitFit();
             return false;
+        }
+        if (skinId == LocalQinSkin.Id)
+        {
+            Rect window = selected ? LocalQinSkin.SelectedCrop : battleAttack ? LocalQinSkin.AttackCrop :
+                softEdges ? LocalQinSkin.DetailCrop : LocalQinSkin.CardCrop;
+            widget.dynamicMainTextureName = path;
+            widget.mainTexture = texture;
+            widget.uvRect = window;
+            float aspect = texture.width * window.width / (texture.height * window.height);
+            if (selected || battleAttack)
+            {
+                widget.FitPortrait(area, aspect, 0f);
+                widget.SetPortraitFade(selected);
+            }
+            else
+            {
+                widget.CoverPortrait(area, window, aspect, softEdges);
+            }
+            return true;
         }
         Rect crop = PortraitFrame;
         if (!fullBody)
@@ -136,6 +177,7 @@ internal static class LocalRegisteredCards
 
     internal static bool IsRegisteredPortrait(string textureName)
     {
+        if (textureName.StartsWith("LocalModPortrait", StringComparison.Ordinal)) return true;
         foreach (var entry in LocalCardRegistry.Entries)
             if (textureName.StartsWith(entry.ArtPrefix, StringComparison.Ordinal)) return true;
         return false;

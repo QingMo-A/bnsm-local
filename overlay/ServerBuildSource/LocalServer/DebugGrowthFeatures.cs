@@ -2,7 +2,7 @@ internal sealed partial class ProtocolRouter
 {
     private Reply? HandleDebugGrowth(string name,object? request,LocalPlayer p,Func<object?,Reply> ok,Func<string,ServerErrorCode,Reply> fail)
     {
-        uint flags=LocalDebugFlags.Normalize(p.DebugFlags);
+        uint flags=LocalDebugFlags.Normalize(p.EffectiveDebugFlags);
         uint free=name switch {"GS_LEVELUP_CARD_REQUEST"=>LocalDebugFlags.FreeLevel,"GS_ENCHANT_CARD_REQUEST"=>LocalDebugFlags.FreeEnchant,"GS_CARD_SKILL_LEVELUP_REQUEST"=>LocalDebugFlags.FreeSkill,"GS_EVOLUTION_CARD_REQUEST"=>LocalDebugFlags.FreeBreakthrough|LocalDebugFlags.FreeAwakening,_=>0};
         if((flags&free)==0)return null;
         ulong seq=name=="GS_LEVELUP_CARD_REQUEST"?((GsCardLevelUpRequest)request!).targetCardSeq:name=="GS_CARD_SKILL_LEVELUP_REQUEST"?((GsCardSkillLevelUpRequest)request!).targetCardSeq:name=="GS_EVOLUTION_CARD_REQUEST"?((GsCardEvolutionRequest)request!).targetCardSeq:((GsCardEnchantRequest)request!).targetCardSeq;

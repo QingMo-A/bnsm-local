@@ -70,6 +70,7 @@ internal sealed partial class ProtocolRouter
                         order.Items.Any(x=>x.Value<=0 || (long)p.Inventory.GetValueOrDefault(x.Key)+x.Value>int.MaxValue) || p.CardIds.Count(x=>x!=0)+order.Cards.Count>300)
                         return Invalid("reward capacity reached; order remains pending");
                     p.Ranking.ChargedTotal+=vip;p.Ranking.ChargedToday+=vip;
+                    ObserveDeliveredRecharge(p,order.ProductId);
                     p.CashPoint+=order.Cash;p.Gold+=order.Gold;p.VipExp+=(uint)vip;
                     foreach(var item in order.Items) {p.Inventory[item.Key]=p.Inventory.GetValueOrDefault(item.Key)+item.Value;delivery.itemList.Add(ItemInfo(item.Key,item.Value));}
                     p.CardIds.AddRange(order.Cards);p.CollectedCardIds.UnionWith(order.Cards);

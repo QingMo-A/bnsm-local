@@ -14,8 +14,16 @@ using System.Collections.Generic;
 /// <summary>Real device Xcode export; compilation and signing are performed on macOS.</summary>
 public static class LocalIosBuild
 {
+    public const string DefaultAssistantGroup = "group.local.bnsm.shared";
+    private const string StandardBundleId = "local.bnsm.iosintegrated";
+    private const string ToolsBundleId = StandardBundleId + ".tools";
+    private static bool BuiltInTools => Array.IndexOf(Environment.GetCommandLineArgs(), "-bnsm-ios-local-tools") >= 0;
     [MenuItem("Bnsm Local/Modern/Export iOS integrated trial")]
     public static void Export()
+    {
+        LocalReviewAssetBuild.WithoutModelSamples(()=>LocalCosmeticSkinBuild.WithPortraits(ExportCore));
+    }
+    private static void ExportCore()
     {
         if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.iOS, BuildTarget.iOS))
             throw new InvalidOperationException("Install Unity 6000.3 iOS Build Support first.");
@@ -26,10 +34,10 @@ public static class LocalIosBuild
         PlayerSettings.SetScriptingBackend(NamedBuildTarget.iOS, ScriptingImplementation.IL2CPP);
         PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.iOS, ManagedStrippingLevel.Minimal);
         PlayerSettings.SetArchitecture(NamedBuildTarget.iOS, 1);
-        PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.iOS, "local.bnsm.iosintegrated");
         PlayerSettings.iOS.targetOSVersionString = "15.0";
         PlayerSettings.iOS.sdkVersion = iOSSdkVersion.DeviceSDK;
         PlayerSettings.iOS.targetDevice = iOSTargetDevice.iPhoneAndiPad;
+        PlayerSettings.bundleVersion = LocalBranding.ReleaseVersion;
         PlayerSettings.iOS.buildNumber = "1";
         PlayerSettings.iOS.appleEnableAutomaticSigning = false;
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.iOS, false);
@@ -44,15 +52,25 @@ public static class LocalIosBuild
         BnsmLocalAssetsBuild.Generate();
         BnsmModernBuild.MobileContent();
         string root = Path.GetFullPath(Path.Combine(Application.dataPath, "../.."));
-        string output = Path.Combine(root, "Builds/iOS-Integrated/Xcode");
+        string output = Path.Combine(root, BuiltInTools ? "Builds/iOS-LocalTools/Xcode" : "Builds/iOS-Integrated/Xcode");
         foreach (string arg in Environment.GetCommandLineArgs())
             if (arg.StartsWith("-bnsm-build-output=", StringComparison.Ordinal)) output = Path.GetFullPath(arg.Substring("-bnsm-build-output=".Length));
-        var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
-            scenes = new[] { "Assets/BSC/Scenes/Startup.unity", "Assets/BSC/Scenes/PreLoad.unity", "Assets/BSC/Scenes/Game.unity" },
-            locationPathName = output, target = BuildTarget.iOS,
-            options = BuildOptions.CompressWithLz4HC,
-            extraScriptingDefines = new[] { "BNSM_LOCAL_IOS" }
-        });
+        var previousId = PlayerSettings.GetApplicationIdentifier(NamedBuildTarget.iOS);
+        PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.iOS, BuiltInTools ? ToolsBundleId : StandardBundleId);
+        BuildReport report;
+        try
+        {
+            report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
+                scenes = new[] { "Assets/BSC/Scenes/Startup.unity", "Assets/BSC/Scenes/PreLoad.unity", "Assets/BSC/Scenes/Game.unity" },
+                locationPathName = output, target = BuildTarget.iOS,
+                options = BuildOptions.CompressWithLz4HC,
+                extraScriptingDefines = BuiltInTools ? new[] { "BNSM_LOCAL_IOS", "BNSM_LOCAL_IOS_TOOLS" } : new[] { "BNSM_LOCAL_IOS" }
+            });
+        }
+        finally
+        {
+            if (BuiltInTools) PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.iOS, previousId);
+        }
         string result = "{\"target\":\"iOS\",\"result\":\"" + report.summary.result + "\",\"errors\":" + report.summary.totalErrors +
             ",\"nativeCompiled\":false,\"signed\":false,\"deviceVerified\":false}";
         File.WriteAllText(Path.Combine(root, "Verification/ios-build-result.json"), result);
@@ -77,10 +95,29 @@ public static class LocalIosBuild
         string resource = project.AddFile("BnsmConsoleIcon.png", "BnsmConsoleIcon.png"); project.AddFileToBuild(app, resource);
         project.SetBuildProperty(app, "CODE_SIGN_STYLE", "Manual");
         project.SetBuildProperty(app, "DEVELOPMENT_TEAM", "");
-        project.WriteToFile(pbx);
         string info = Path.Combine(path, "Info.plist"); var plist = new PlistDocument(); plist.ReadFromFile(info);
-        plist.root.SetString("CFBundleDisplayName", "战斗吧剑灵 · 内置服体验");
-        plist.root.SetString("CFBundleShortVersionString", "1.97.0");
+        if (BuiltInTools)
+        {
+            project.SetBuildProperty(app, "CODE_SIGN_ENTITLEMENTS", "");
+            plist.root.SetString("CFBundleDisplayName", "战斗吧剑灵·工具版");
+            plist.root.SetBoolean("BnsmBuiltInLocalTools", true);
+        }
+        else
+        {
+            string group = Environment.GetEnvironmentVariable("BNSM_IOS_APP_GROUP") ?? DefaultAssistantGroup;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(group, @"\Agroup\.[A-Za-z0-9.-]+\z"))
+                throw new InvalidDataException("Invalid iOS App Group identifier.");
+            var entitlements = new PlistDocument();
+            entitlements.root.CreateArray("com.apple.security.application-groups").AddString(group);
+            entitlements.WriteToFile(Path.Combine(path, "BnsmGame.entitlements"));
+            project.SetBuildProperty(app, "CODE_SIGN_ENTITLEMENTS", "BnsmGame.entitlements");
+            plist.root.SetString("CFBundleDisplayName", "战斗吧剑灵 · 内置服体验");
+            plist.root.SetString("BnsmAssistantAppGroup", group);
+            plist.root.SetString("NSLocalNetworkUsageDescription", "用于连接你在战灵助手中设置的局域网游戏服务器。");
+            plist.root.CreateArray("CFBundleURLTypes").AddDict().CreateArray("CFBundleURLSchemes").AddString("bnsm-local-game");
+        }
+        project.WriteToFile(pbx);
+        plist.root.SetString("CFBundleShortVersionString", LocalBranding.ReleaseVersion);
         // The copy picker and explicit share sheet work without exposing live saves in Documents.
         plist.root.SetBoolean("UIFileSharingEnabled", false);
         plist.root.SetBoolean("LSSupportsOpeningDocumentsInPlace", false);

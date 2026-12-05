@@ -27,7 +27,7 @@ internal sealed partial class ProtocolRouter
             offer.Name=source.Profile.Nickname+" · "+CompetitiveGradeNames[offer.Grade]+"人机";
         }
     }
-    private void ApplyCompetitiveGrowth(LocalPlayer bot,LocalCompetitiveOffer offer)
+    private void ApplyCompetitiveGrowth(LocalPlayer bot,LocalCompetitiveOffer offer,bool maximum=false)
     {
         if(offer.LadderVersion<1||offer.GrowthStage<=0)return;
         int stage=Math.Clamp(offer.GrowthStage,1,5);
@@ -58,7 +58,7 @@ internal sealed partial class ProtocolRouter
             for(int pass=0;pass<rule.EffectDataList.Count;pass++)foreach(var effect in rule.EffectDataList){
                 if(pair.Value.TranscendenceEffects.Any(x=>x.Id==effect.Id)||effect.EffectGradeDataList.Count==0)continue;
                 if(!(effect.UseCondition1<=1&&effect.UseCondition2<=1)&&pair.Value.TranscendenceEffects.Count(x=>x.Grade>=effect.UseCondition2)<effect.UseCondition1)continue;
-                int grade=Math.Min(stage,effect.EffectGradeDataList.Count);
+                int grade=maximum ? effect.EffectGradeDataList.Count : Math.Min(stage,effect.EffectGradeDataList.Count);
                 pair.Value.TranscendenceEffects.Add(new(){Id=(uint)effect.Id,Grade=(uint)grade,Value=(uint)effect.EffectGradeDataList[grade-1].EffectMax});
             }
         }

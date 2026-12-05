@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 /// 签到（月度 + 短期）与运营活动的端到端检查。
 ///
 /// 覆盖的关键不变式：
-///   1. 没有可领奖励时**不能**下发 NONE，否则客户端签到窗关不掉（DoHide 守卫）；
+///   1. 换月、闰年、旧存档与无奖励格不能提前发奖；
 ///   2. 同一天不能重复领月度普档或短期签到；
 ///   3. 跨日后重新可领；
 ///   4. 短期签到 accrueCount 必须等于格子序号 + 1，否则格子状态错位；
@@ -32,6 +32,27 @@ internal static class AttendanceTest
             "月度签到表覆盖当前年份（否则客户端列表空白且窗口关不掉）");
         Assert(row.LoginRewardList.Count > 0, "月度签到表当月有奖励条目");
         Assert(rules.ShortTermDays.Count > 0, "短期签到配置已加载");
+
+        static ulong At(int year, int month, int day) =>
+            (ulong)new DateTimeOffset(year, month, day, 0, 0, 0, TimeSpan.FromHours(8)).ToUnixTimeSeconds();
+        var legacy = new LocalPlayer { AttendanceDays = 30, AttendanceLastDay = AttendanceRules.DayIndex(At(2026, 11, 21)) };
+        var corrected = rules.MonthlyProgress(legacy, At(2026, 11, 21), 20);
+        Assert(corrected.Days == 21 && corrected.Reward == null, "11 月 21 日的旧存档最多显示 21 次，且当日不会误发 VIP 档");
+        var tomorrow = rules.MonthlyProgress(legacy, At(2026, 11, 22), 20);
+        Assert(tomorrow.Days == 21 && tomorrow.Reward?.AccrueCount == 22, "次日从修正后的进度继续");
+        var rollback = rules.MonthlyProgress(legacy, At(2026, 11, 20), 20);
+        Assert(rollback.Days == 20 && rollback.Reward == null, "服务器日期倒退不能重发");
+        var nextMonth = At(2026, 12, 1);
+        Assert(rules.MonthlyProgress(legacy, nextMonth - 1, 0).Days == 21 &&
+            rules.MonthlyProgress(legacy, nextMonth, 0).Reward?.AccrueCount == 1 &&
+            rules.MonthlyProgress(legacy, nextMonth, 0).Days == 0, "UTC+8 零点按新月份从第 1 格开始");
+        var february = new LocalPlayer { AttendanceDays = 28, AttendanceLastDay = AttendanceRules.DayIndex(At(2026, 2, 28)) };
+        Assert(rules.MonthlyProgress(february, At(2026, 2, 28), 0).Reward == null, "2 月 28 天的签到完成后无占位奖励");
+        february.AttendanceLastDay = AttendanceRules.DayIndex(At(2024, 2, 28));
+        Assert(rules.MonthlyProgress(february, At(2024, 2, 29), 0).Reward?.AccrueCount == 29, "闰年有配置的第 29 格可以正常签到");
+        february.AttendanceLastDay = AttendanceRules.DayIndex(At(2028, 2, 28));
+        Assert(rules.MonthlyProgress(february, At(2028, 2, 29), 0).Reward == null, "闰年未配置的第 29 格不会亮起或发奖");
+        Assert(rules.MonthlyProgress(legacy, At(2036, 1, 1), 20).Reward == null, "缺少当月表时没有可领的月度奖励");
 
         await using var server = new LocalRuntime(root, save, 0, 0, 0);
         var c = server.Catalog;
@@ -63,8 +84,8 @@ internal static class AttendanceTest
             var ok = Read<GsCheckGameEntryOk>(await Request(GameServerCommand.GS_CHECK_GAME_ENTRY_REQUEST, new GsCheckGameEntryRequest { keyInfo = key }));
             return ok.userCheckGameEntryData!.attendanceInfo!;
         }
-        async Task<GsGetShortTermAttendanceRewardInfoOk> ShortInfo() =>
-            Read<GsGetShortTermAttendanceRewardInfoOk>(await Request(GameServerCommand.GS_GET_SHORTTERM_ATTENDANCE_REWARD_INFO_REQUEST, new GsGetShortTermAttendanceRewardInfoRequest { keyInfo = key }));
+        async Task<LocalAttendanceOverviewReply> ShortInfo() =>
+            Read<LocalAttendanceOverviewReply>(await Request(GameServerCommand.GS_GET_SHORTTERM_ATTENDANCE_REWARD_INFO_REQUEST, new GsGetShortTermAttendanceRewardInfoRequest { keyInfo = key }));
         async Task<GsReceiveAttendanceRewardOk> Claim(AttendanceType type) =>
             Read<GsReceiveAttendanceRewardOk>(await Request(GameServerCommand.GS_RECEIVE_ATTENDANCE_REWARD_REQUEST, new GsReceiveAttendanceRewardRequest { keyInfo = key, attendanceType = type }));
 
@@ -75,6 +96,8 @@ internal static class AttendanceTest
         Assert(entry.currentShortTermAttendanceRewardFalg && entry.totalShortTermAttendanceDay == 0, "短期签到当天可领");
 
         var shortInfo = await ShortInfo();
+        Assert(shortInfo.attendanceInfo?.attendanceRwardStatus == entry.attendanceRwardStatus &&
+            shortInfo.attendanceInfo.totalAttendanceDay == entry.totalAttendanceDay, "每次打开签到页获得与登录一致的最新进度");
         Assert(shortInfo.rewardInfoList.Count == rules.ShortTermDays.Count, "短期签到格子数与配置一致");
         Assert(shortInfo.rewardInfoList.Select((x, i) => (int)x.accrueCount == i + 1).All(x => x),
             "accrueCount 等于格子序号+1（客户端据此判断已领格）");
@@ -131,12 +154,17 @@ internal static class AttendanceTest
         }
 
         // ── 跨日重置 ──
-        p.AttendanceLastDay = 0; p.ShortTermLastDay = 0;
+        ulong currentDay = AttendanceRules.DayIndex(ProtocolRouter.Now);
+        int dayOfMonth = AttendanceRules.CalendarDate(ProtocolRouter.Now).Day;
+        p.AttendanceLastDay = currentDay - 1; p.ShortTermLastDay = currentDay - 1;
         var nextDay = await Entry();
         Assert(nextDay.attendanceRwardStatus == AttendanceRewardStatus.ATTENDANCE_REWARD_NONE, "跨日后月度重新可领");
+        Assert(nextDay.totalAttendanceDay == (dayOfMonth == 1 ? 0u : 1u), "隔日保留本月进度，换月重新累计");
         Assert(nextDay.currentShortTermAttendanceRewardFalg, "跨日后短期签到重新可领");
         var nextShort = await Claim(AttendanceType.ATENDANDE_SHORT);
         Assert(p.ShortTermDays == 2 && nextShort.attendanceInfo!.totalShortTermAttendanceDay == 2, "第二天短期签到可继续累进");
+        await Claim(AttendanceType.ATENDANDE_MONTH);
+        Assert(p.AttendanceDays == (dayOfMonth == 1 ? 1u : 2u) && p.AttendanceLastDay == currentDay, "新一次普档领取保存当月进度与日期");
 
         // ── 存档持久化（必须在下面人为构造状态之前验证，否则比的是内存值不是存档）──
         var restored = new PlayerStore(save, c).Find(p.Uid)!;

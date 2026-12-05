@@ -24,21 +24,23 @@ internal sealed partial class ProtocolRouter
     }
     private void ClearResourceAttempt(LocalPlayer p)
     {
-        var r=p.Resources;LocalBattleAttempts.ClearMatching(p,r.Stage,r.ActiveStamp);r.ActiveStamp=0;r.Stage=0;r.Cards.Clear();
+        var r=p.Resources;LocalBattleAttempts.ClearMatching(p,r.Stage,r.ActiveStamp);r.ActiveStamp=0;r.Stage=0;r.Difficulty=0;r.Cards.Clear();
     }
     private Reply? HandleResource(string name,object? request,LocalPlayer p,SessionKeyInfo session,byte[] payload,Func<object?,Reply> ok,Func<string,ServerErrorCode,Reply> fail)
     {
         bool reset=request is GsMoneyTypeResourceChargeRequest charge&&charge.moneyTypeEvent==BscTable.MONEY_TYPE_EVENT.MONEY_EVENT_RESOURCE_STAGE_RESET_COST;
         if(!reset&&name is not ("GS_RESOURCE_STAGE_GET_USE_COUNT_REQUEST" or "GS_RESOURCE_STAGE_BATTLE_START_REQUEST" or "GS_RESOURCE_STAGE_BATTLE_END_CONFIRM_REQUEST" or "GS_RESOURCE_STAGE_SKIP_REQUEST"))return null;
+        if (name == "GS_RESOURCE_STAGE_GET_USE_COUNT_REQUEST") return ExecuteResource(name,request,p,ok,fail);
         return FeatureReceipt(p,p.ResourceReceipts,name,session,payload,()=>ExecuteResource(name,request,p,ok,fail),fail);
     }
     private Reply ExecuteResource(string name,object? request,LocalPlayer p,Func<object?,Reply> ok,Func<string,ServerErrorCode,Reply> fail)
     {
         Reply Invalid(string text)=>fail(text,ServerErrorCode.ERROR_INVALID_ID);var r=p.Resources;
         if(name=="GS_RESOURCE_STAGE_GET_USE_COUNT_REQUEST") {
-            var result=new LocalResourceAvailabilityReply{isInAllOpenEvent=Attendance.ResourceAllOpen(Now),serverTime=Now,clearDifficulty=ResourceClearArray(p)};foreach(var row in BoardResources.Resources)result.useCount.Add(new(){id=row.Id,useCount=(int)r.Used.GetValueOrDefault((uint)row.Id),vipResetCount=(int)r.Resets.GetValueOrDefault((uint)row.Id)});return ok(result);
+            ulong now = Now;
+            var result=new LocalResourceAvailabilityReply{isInAllOpenEvent=Attendance.ResourceAllOpen(now),serverTime=now,clearDifficulty=ResourceClearArray(p)};foreach(var row in BoardResources.Resources)result.useCount.Add(new(){id=row.Id,useCount=(int)r.Used.GetValueOrDefault((uint)row.Id),vipResetCount=(int)r.Resets.GetValueOrDefault((uint)row.Id)});return ok(result);
         }
-        if(p.ActiveStage!=null&&name!="GS_RESOURCE_STAGE_BATTLE_END_CONFIRM_REQUEST")return Invalid("finish the active battle first");
+        if(p.ActiveStage!=null&&name!="GS_RESOURCE_STAGE_BATTLE_END_CONFIRM_REQUEST")return fail("finish the active battle first", ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
         if(request is GsMoneyTypeResourceChargeRequest reset) {
             var row=BoardResources.Resources.FirstOrDefault(x=>x.Id==reset.param1);uint id=(uint)reset.param1;
             if(row==null)return Invalid("unknown resource reset stage: "+id);

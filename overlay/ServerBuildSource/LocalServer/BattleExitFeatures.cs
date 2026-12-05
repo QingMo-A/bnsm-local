@@ -46,6 +46,30 @@ internal sealed partial class ProtocolRouter
     }
     private Reply RetreatBattle(LocalPlayer p,LocalRankCombatRequest request,Func<object?,Reply> ok,Func<string,ServerErrorCode,Reply> fail)
     {
+        var modeType = (BscTable.GAME_MODE)request.mode;
+        if (modeType is BscTable.GAME_MODE.MODE_NORMAL or BscTable.GAME_MODE.MODE_DUNGEON or BscTable.GAME_MODE.MODE_RESOURCE_DUNGEON or BscTable.GAME_MODE.MODE_CONDITION_DUNGEON)
+        {
+            if (!LocalBattleAttempts.Matches(p, request.retreatStage, request.stamp))
+                return fail("stale battle retreat does not match the active attempt", ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
+
+            if (modeType is BscTable.GAME_MODE.MODE_RESOURCE_DUNGEON or BscTable.GAME_MODE.MODE_CONDITION_DUNGEON)
+            {
+                if (p.Resources.Stage != request.retreatStage || p.Resources.ActiveStamp != request.stamp)
+                    return fail("stale battle retreat does not match the active resource attempt", ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
+                ClearResourceAttempt(p);
+            }
+            else
+            {
+                bool dungeon = modeType == BscTable.GAME_MODE.MODE_DUNGEON;
+                if (p.ActiveDungeon != dungeon || LocalStoryChapter.Find((int)request.retreatStage) != null ||
+                    p.Resources.ActiveStamp == request.stamp || p.Board.ActiveStamp == request.stamp ||
+                    p.Raids.ActiveStamp == request.stamp || p.ChallengeTower.ActiveStamp == request.stamp ||
+                    p.Competitive.Stamp == request.stamp || !catalog.BattleStages(p.ActiveDifficulty, dungeon).ContainsKey(request.retreatStage))
+                    return fail("stale battle retreat does not match the active adventure attempt", ServerErrorCode.ERROR_INVALID_USER_BATTLE_STATUS);
+                LocalBattleAttempts.Clear(p);
+            }
+            return ok(new LocalRankCombatReply { operation = 10, stamp = request.stamp });
+        }
         if(request.mode==16&&p.Competitive.ActiveMode==16&&request.stamp!=0&&request.stamp==p.Competitive.Stamp&&p.ActiveBattleStamp==request.stamp)
         {
             ClearCompetitive(p);

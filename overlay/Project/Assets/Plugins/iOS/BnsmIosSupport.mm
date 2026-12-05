@@ -24,9 +24,12 @@ typedef void (*BnsmBackgroundSave)(int token);
 @end
 
 @interface BnsmIosSupport : NSObject <UIDocumentPickerDelegate>
+@property(nonatomic) BOOL externalServer;
+@property(nonatomic) BOOL assistantPrepared;
 @property(nonatomic, copy) NSString *receiver;
 @property(nonatomic, copy) NSString *importTarget;
 @property(nonatomic, copy) NSString *state;
+@property(nonatomic) BOOL localToolsEnabled;
 @property(nonatomic, strong) BnsmSupportButton *button;
 @property(nonatomic, strong) BnsmSupportOverlay *overlay;
 @property(nonatomic, strong) NSMutableDictionary<NSNumber *, NSNumber *> *backgrounds;
@@ -55,7 +58,12 @@ static UIViewController *BnsmPresenter(void) {
 static NSString *BnsmString(const char *text) { return text ? [NSString stringWithUTF8String:text] : @""; }
 
 @implementation BnsmIosSupport
-- (void)send:(NSString *)command { UnitySendMessage(self.receiver.UTF8String, "Command", command.UTF8String); }
+- (void)send:(NSString *)command {
+    if(!self.assistantPrepared && ![command isEqual:@"export"]){
+        [self notice:@"正在同步战灵助手，请稍候。"];return;
+    }
+    UnitySendMessage(self.receiver.UTF8String, "Command", command.UTF8String);
+}
 - (CGRect)bounds {
     UIView *view = self.button.superview;
     CGRect bounds = UIEdgeInsetsInsetRect(view.bounds, view.safeAreaInsets);
@@ -135,10 +143,11 @@ static NSString *BnsmString(const char *text) { return text ? [NSString stringWi
     NSString *message=[NSString stringWithFormat:@"%@\n切到后台会保存已提交进度；导出不包含战斗中途恢复点。\n移植与维护 · By QingMo",self.state?:@"准备本机服务"];
     UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"战斗吧剑灵 · iOS 控制台" message:message preferredStyle:UIAlertControllerStyleActionSheet];
     for(NSArray<NSString *> *row in @[@[@"保存存档",@"checkpoint"],@[@"调试菜单",@"debug"],@[@"导出存档与日志",@"export"]]){
+        if ([row[1] isEqual:@"debug"] && !self.localToolsEnabled) continue;
         UIAlertAction *action=[UIAlertAction actionWithTitle:(!self.ready && [row[1] isEqual:@"export"])?@"导出启动日志":row[0] style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){[self send:row[1]];}];
         action.enabled=!self.busy&&(![row[1] isEqual:@"checkpoint"]||self.ready);[alert addAction:action];
     }
-    if(!self.ready){
+    if(self.assistantPrepared && !self.ready && !self.externalServer){
         UIAlertAction *retry=[UIAlertAction actionWithTitle:@"继续启动" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){[self send:@"retry"];}];retry.enabled=!self.busy;[alert addAction:retry];
         UIAlertAction *importAction=[UIAlertAction actionWithTitle:@"导入存档" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a){[self pick];}];importAction.enabled=!self.busy;[alert addAction:importAction];
     }
@@ -151,7 +160,7 @@ static NSString *BnsmString(const char *text) { return text ? [NSString stringWi
     [self present:alert];
 }
 - (void)pick {
-    if(self.ready||self.busy||self.picking)return;
+    if(!self.assistantPrepared||self.ready||self.busy||self.picking)return;
     self.picking=YES;
     UIDocumentPickerViewController *picker=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeZIP] asCopy:YES];
     picker.allowsMultipleSelection=NO;picker.delegate=self;
@@ -199,11 +208,26 @@ static NSString *BnsmString(const char *text) { return text ? [NSString stringWi
 @end
 
 extern "C" {
-void BnsmIosInstall(const char *receiver,const char *importTarget,BnsmBackgroundSave callback){
+const char *BnsmIosAssistantDirectory(){
+    static NSString *path;
+    static dispatch_once_t once;
+    dispatch_once(&once,^{
+        NSString *group=[NSBundle.mainBundle objectForInfoDictionaryKey:@"BnsmAssistantAppGroup"];
+        if(group.length){
+            NSURL *container=[NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
+            path=[container.path stringByAppendingPathComponent:@"Assistant-v1"];
+        }
+    });
+    return path.UTF8String;
+}
+void BnsmIosInstall(const char *receiver,const char *importTarget,BnsmBackgroundSave callback,bool localToolsEnabled){
     if(support)return;
     support=[BnsmIosSupport new];support.receiver=BnsmString(receiver);support.importTarget=BnsmString(importTarget);
+    support.localToolsEnabled=localToolsEnabled;
     support.backgrounds=[NSMutableDictionary dictionary];support.save=callback;[support mount];
 }
+void BnsmIosSetLocalTools(bool enabled){support.localToolsEnabled=enabled;}
+void BnsmIosSetExternalServer(bool external){support.externalServer=external;support.assistantPrepared=YES;}
 void BnsmIosChooseProfile(){dispatch_async(dispatch_get_main_queue(),^{[support choose];});}
 void BnsmIosNotice(const char *text){NSString *copy=BnsmString(text);dispatch_async(dispatch_get_main_queue(),^{[support notice:copy];});}
 void BnsmIosState(const char *text,bool ready,bool busy){support.state=BnsmString(text);support.ready=ready;support.busy=busy;}

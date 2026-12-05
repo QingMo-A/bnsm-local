@@ -75,6 +75,9 @@ internal sealed partial class ProtocolRouter
         foreach(uint id in ids) {
             if (id == LocalStoryChapter.MaknaeFragmentId)
                 return fail("请先通关老小篇，碎片用于升星", ServerErrorCode.ERROR_NOT_CLEARED_REQUIRE_STAGE);
+            if (id == LocalStoryChapter.ExtremeFragmentId && LocalStoryChapter.Find(LocalStoryChapter.ExtremeFinalStage) != null &&
+                !StoryCleared(p, LocalStoryChapter.ExtremeFinalStage))
+                return fail(LocalStoryChapter.ExtremeRecruitNotice, ServerErrorCode.ERROR_NOT_CLEARED_REQUIRE_STAGE);
             var recipe=catalog.Pieces.FirstOrDefault(x=>x.ItemId==id);
             var card=recipe==null?null:catalog.UsableHeroes.FirstOrDefault(x=>x.Id==recipe.NextId);
             if(recipe==null || recipe.Complete<=0 || recipe.NextIdType!=BscTable.REWARD_TYPE.REWARD_TYPE_CARD || card==null || card.PieceId!=id ||

@@ -48,7 +48,7 @@ internal sealed partial class ProtocolRouter
     internal void SettlementTick(ulong? at=null)
     {
         lock(store.Gate){using var batch=store.BatchSaves();ulong now=at??Now,target=ArenaRewardCutoff(now);
-            var players=store.All();bool changed=SettleWorldWarMail(players,now);
+            var players=store.All();bool changed=SettleGuildBattleRewards(now)|SettleWorldWarMail(players,now);
             foreach(var p in players){
                 var m=p.Mailbox;
                 changed|=SettleInfiniteArenaMail(p,target);

@@ -22,7 +22,8 @@ internal static class WorldChatTest
     internal static async Task Run(string root){
         var examples=new List<object>();
         var checks=new List<string>();void Check(bool ok,string text){if(!ok)throw new Exception(text);checks.Add(text);}
-        string area=Path.Combine(@"I:\BnsmMobileWork\verification","world-chat-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(area);var catalog=new GameCatalog(root);
+        string workArea=Path.Combine(Path.GetDirectoryName(root)!,"Verification");
+        string area=Path.Combine(workArea,"world-chat-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(area);var catalog=new GameCatalog(root);
         var settings=JsonSerializer.Deserialize<AmbientWorldChat.Settings>(File.ReadAllText(Path.Combine(root,"LocalServer/data/ambient-chat.json")))!;
         bool In(PKChatMessage m,string group)=>settings.Replies[group].Contains(m.message);
         foreach(var (text,previous,group) in new (string,string,string)[]{
@@ -79,14 +80,35 @@ internal static class WorldChatTest
         // Retention is bounded even when many people send unrecognized messages.
         for(int i=0;i<215;i++){now+=4;chat.Send("bulk-"+i,"无关闲话"+i,new(){uid=(uint)(110000+i),commonInfo=new(){nick="测试",level=1}},leader);}
         var stored=JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(Path.Combine(dir,"world-chat.json")));Check(stored.GetProperty("Messages").GetArrayLength()==200&&stored.GetProperty("Contexts").EnumerateObject().Count()<=32&&stored.GetProperty("Pending").GetArrayLength()<=3,"History, per-user contexts and reply backlog stay bounded");
+        string noticeDir=Path.Combine(area,"source-notice");
+        ulong noticeNow=2000000000;
+        var notices=new AmbientWorldChat(root,noticeDir,catalog,()=>noticeNow,chatter:false);
+        bool IsNotice(PKChatMessage message)=>LocalQingMoIdentity.Matches(message.senderUid,message.senderCommonInfo.account);
+        Check(!notices.Fetch(0,1,showSourceNotice:true).Any(IsNotice),"Paging through old chat never creates a notice");
+        var firstNotice=notices.Fetch(0,0,showSourceNotice:true).Single(IsNotice);
+        Check(firstNotice.senderCommonInfo.nick=="QingMo"&&firstNotice.message.Contains("1135026866")&&firstNotice.message.Contains("免费"),"A fixed system sender posts the group and download source");
+        var namesake=new PKUserNameCardInfo{uid=who.uid,commonInfo=new(){nick="QingMo",level=30}};
+        var human=notices.Send("namesake","我是玩家",namesake,leader);
+        Check(human.senderCommonInfo.nick==firstNotice.senderCommonInfo.nick&&!IsNotice(human),"A human with the same nickname has a distinct identity");
+        noticeNow+=86399;
+        notices=new AmbientWorldChat(root,noticeDir,catalog,()=>noticeNow,chatter:false);
+        Check(!notices.Fetch(firstNotice.chatSeq,0,showSourceNotice:true).Any(IsNotice),"Cooldown survives restart and repeated polls");
+        noticeNow++;
+        var secondNotice=notices.Fetch(firstNotice.chatSeq,0,showSourceNotice:true).Single(IsNotice);
+        Check(secondNotice.message.Contains("退款")&&secondNotice.senderUid==firstNotice.senderUid,"The next notice rotates to the resale and refund reminder");
         await using(var runtime=new LocalRuntime(root,Path.Combine(area,"wire"),0,0,0,false)){
             using var peer=new Peer(root);await peer.Login(runtime);
             var seed=await peer.Request<GsFetchPublicChatMessageOk>(GameServerCommand.GS_FETCH_PUBLIC_CHAT_MESSAGE_REQUEST,new GsFetchPublicChatMessageRequest());uint seen=seed.msgList.Max(m=>m.chatSeq);
+            Check(seed.msgList.Count(IsNotice)==1,"The fixed notice arrives through the native public chat protocol");
             var request=new GsSendPublicChatMessageRequest{msg="你好，有人吗",lastMsgSeq=seen};var posted=await peer.Request<GsSendPublicChatMessageOk>(GameServerCommand.GS_SEND_PUBLIC_CHAT_MESSAGE_REQUEST,request);Check(posted.msgList.Count==1&&posted.msgList[0].senderUid==peer.Key.uid,"Encrypted original send response contains the actual player, not an instant NPC");
             var retry=await peer.Request<GsSendPublicChatMessageOk>(GameServerCommand.GS_SEND_PUBLIC_CHAT_MESSAGE_REQUEST,request,retry:true);Check(retry.msgList[0].chatSeq==posted.msgList[0].chatSeq,"Chat retry is idempotent");request.msg="same sequence different question";await peer.Request<FailPacket>(GameServerCommand.GS_SEND_PUBLIC_CHAT_MESSAGE_REQUEST,request,false,true);Check(true,"Changed replay rejected");
-            await Task.Delay(14000);var reply=await peer.Request<GsFetchPublicChatMessageOk>(GameServerCommand.GS_FETCH_PUBLIC_CHAT_MESSAGE_REQUEST,new GsFetchPublicChatMessageRequest{lastMsgSeq=posted.msgList[0].chatSeq});Check(reply.msgList.Count==1&&In(reply.msgList[0],"greeting")&&reply.msgList[0].leaderCardInfo.cardID>0,"Delayed natural reply crosses the real encrypted protocol with a valid portrait");
+            await Task.Delay(14000);
+            var reply=await peer.Request<GsFetchPublicChatMessageOk>(GameServerCommand.GS_FETCH_PUBLIC_CHAT_MESSAGE_REQUEST,new GsFetchPublicChatMessageRequest{lastMsgSeq=posted.msgList[0].chatSeq});
+            var greetings = reply.msgList.Where(message => In(message, "greeting")).ToArray();
+            Check(greetings.Length == 1 && greetings[0].leaderCardInfo.cardID > 0,
+                "Delayed natural reply crosses the real encrypted protocol with a valid portrait even if ambient chat follows");
         }
-        File.WriteAllText(Path.Combine(root,"evidence/world-chat-dialogue-examples.json"),JsonSerializer.Serialize(examples,new JsonSerializerOptions{WriteIndented=true,Encoder=System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping}));
-        File.WriteAllText(Path.Combine(root,"evidence/world-chat-test.json"),JsonSerializer.Serialize(new{passed=true,checks,productionSaveUsed=false,offlineOnly=true},new JsonSerializerOptions{WriteIndented=true}));Console.WriteLine("World chat: "+checks.Count+" checks passed");
+        File.WriteAllText(Path.Combine(area,"world-chat-dialogue-examples.json"),JsonSerializer.Serialize(examples,new JsonSerializerOptions{WriteIndented=true,Encoder=System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping}));
+        File.WriteAllText(Path.Combine(area,"world-chat-test.json"),JsonSerializer.Serialize(new{passed=true,checks,productionSaveUsed=false,offlineOnly=true},new JsonSerializerOptions{WriteIndented=true}));Console.WriteLine("World chat: "+checks.Count+" checks passed. "+area);
     }
 }

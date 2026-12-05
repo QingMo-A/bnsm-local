@@ -18,20 +18,20 @@ internal sealed partial class ProtocolRouter
     // cards or equipment to the resident's saved profile or the cached template.
     private List<(LocalPlayer Player,ulong Sequence)> RankEnemyReserves(LocalPlayer p,uint mode,LocalPlayer enemy)
     {
+        if (Dedicated) return [];
         var offer=p.Competitive.Offers[mode].Single(x=>x.Uid==enemy.Uid);
         var result=new List<(LocalPlayer,ulong)>();
         var ancestors=enemy.Deck.Select(s=>catalog.RequireCard(enemy.CardIds[(int)s-1]).EvolveFirstAncestor).ToHashSet();
         for(int attempt=1;result.Count<RankReserveLimit(mode)&&attempt<=32;attempt++){
             var variant=JsonSerializer.Deserialize<LocalCompetitiveOffer>(JsonSerializer.Serialize(offer))!;
             variant.Seed=unchecked(offer.Seed+7919*attempt);
-            var candidate=CompetitiveProfile(variant);
+            var candidate=CompetitiveProfile(variant, balanced: mode == 42);
             foreach(var seq in candidate.Deck){
                 var card=catalog.RequireCard(candidate.CardIds[(int)seq-1]);
                 if(!ancestors.Add(card.EvolveFirstAncestor))continue;
                 result.Add((candidate,seq));if(result.Count==RankReserveLimit(mode))break;
             }
         }
-        if(result.Count!=RankReserveLimit(mode))throw new InvalidDataException("Original ranked reserve templates unavailable");
         return result;
     }
 }

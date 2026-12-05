@@ -30,7 +30,8 @@ internal static class LocalStoryDialogue
 
     private static readonly Lazy<Dictionary<int, Scene>> Scenes = new Lazy<Dictionary<int, Scene>>(() =>
         JsonUtility.FromJson<Catalog>(Resources.Load<TextAsset>("LocalStoryDialogue").text)
-            .Scenes.ToDictionary(scene => scene.Stage));
+            .Scenes.Concat(JsonUtility.FromJson<Catalog>(Resources.Load<TextAsset>("LocalContent/HongDialogue").text).Scenes)
+            .ToDictionary(scene => scene.Stage));
 
     private static readonly Lazy<GameObject> Cues = new Lazy<GameObject>(() => Episode.LoadPrefab("LocalChapter53_Start"));
     private static readonly string[] PlayerSpeakers = { "主角", "助手" };
@@ -135,6 +136,14 @@ internal static class LocalStoryDialogue
             case "老小": npc.id = 2511030; break;
             case "法器匠": npc.id = 2511079; break;
             case "押运首领": npc.id = 2511073; break;
+            case "石生":
+                npc.minimiKey = Singleton<DataTable>.Instance.GetEpisodeNpcData(2511058).Minimi;
+                npc.displayName = speaker;
+                break;
+            case "千甄拳":
+                npc.minimiKey = Singleton<DataTable>.Instance.GetCardData(LocalStoryChapter.WeaponOwnerId, false).Minimi;
+                npc.displayName = speaker;
+                break;
             case "老人":
             case "洪玄公":
                 npc.modelResource = "LocalHongXuangong/model";

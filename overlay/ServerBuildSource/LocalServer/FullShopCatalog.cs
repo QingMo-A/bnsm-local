@@ -14,7 +14,10 @@ internal sealed class FullShopCatalog
         Goods = [];
         var originalByItem = catalog.Goods.Where(x=>x.ProductIdType==BscTable.GOODS_TYPE.GOODS_TYPE_ITEM && x.Quantity>0).GroupBy(x=>x.ProductId).ToDictionary(x=>x.Key,x=>x.OrderBy(g=>g.GoodsId).ToArray());
         var originalIds=catalog.Goods.Select(x=>x.GoodsId).ToHashSet();
-        foreach(var item in catalog.Items.Where(x=>x.Id>0&&x.Id!=LocalStoryChapter.MaknaeFragmentId&&LocalCardRegistry.FindFragment(x.Id)==null&&!LocalCardRegistry.IsEquipment(x.Id)&&x.Id!=LocalStoryChapter.WeaponBlankId&&!LocalHelperCostumeDefinition.IsItem(x.Id)).OrderBy(x=>x.ItemType).ThenBy(x=>x.Id)) {
+        foreach(var item in catalog.Items.Where(x=>x.Id>0&&x.Id!=LocalQinSkin.Id&&x.Id!=LocalStoryChapter.MaknaeFragmentId&&LocalCardRegistry.FindFragment(x.Id)==null&&!LocalCardRegistry.IsEquipment(x.Id)&&x.Id!=LocalStoryChapter.WeaponBlankId&&!LocalHelperCostumeDefinition.IsItem(x.Id)&&!LocalCosmeticSkins.Entries.Any(skin=>skin.Id==x.Id)).OrderBy(x=>x.ItemType).ThenBy(x=>x.Id)) {
+            // Declarative/native extensions may use IDs beyond the legacy goods-ID
+            // range. One unsupported offer must not break every ordinary product.
+            if ((long)GoodsBase + item.Id > int.MaxValue) continue;
             var original = originalByItem.GetValueOrDefault(item.Id, []);
             long sale=item.Sell>0 && item.SellMoneyType==BscTable.ITEM_SELL_MONEY_TYPE.SELL_MONEY_TYPE_GOLD ? Math.Max(0,item.Value) : 0;
             long local=Math.Max(100,1000+750L*Math.Max(0,(int)item.Grade)+500L*Math.Max(item.Rank,item.Step)+5L*Math.Max(0,item.GetExp));

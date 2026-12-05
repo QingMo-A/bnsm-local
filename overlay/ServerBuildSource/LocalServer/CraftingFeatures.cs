@@ -138,21 +138,13 @@ internal sealed partial class ProtocolRouter
         }
     }
 
-    private BscTable.ProcessData? CraftProcess(BscTable.ItemData target,bool awake=false)
+    private BscTable.ProcessData? GemCraftProcess(BscTable.ItemData target)
     {
-        var type=target.ItemType==BscTable.ITEM_TYPE.ITEM_TYPE_GEM?BscTable.ITEM_CARD_PROCESS_TYPE.PROCESS_GEM_CRAFT:
-            awake?target.EquipmentType switch {
-                BscTable.EQUIPMENT_TYPE.EQUIPMENT_TYPE_EXTREME=>BscTable.ITEM_CARD_PROCESS_TYPE.PROCESS_EQUIPMENT_AWAKNING1,
-                BscTable.EQUIPMENT_TYPE.EQUIPMENT_TYPE_MORE_EXTREME=>BscTable.ITEM_CARD_PROCESS_TYPE.PROCESS_EQUIPMENT_AWAKNING2,
-                _=>(BscTable.ITEM_CARD_PROCESS_TYPE)(-1)}:
-            target.EquipmentType switch {
-                BscTable.EQUIPMENT_TYPE.EQUIPMENT_TYPE_NORMAL=>BscTable.ITEM_CARD_PROCESS_TYPE.PROCESS_EQUIPMENT_CRAFT_NORMAL,
-                BscTable.EQUIPMENT_TYPE.EQUIPMENT_TYPE_EXTREME=>BscTable.ITEM_CARD_PROCESS_TYPE.PROCESS_EQUIPMENT_CRAFT_EXTREME,
-                BscTable.EQUIPMENT_TYPE.EQUIPMENT_TYPE_MORE_EXTREME=>BscTable.ITEM_CARD_PROCESS_TYPE.PROCESS_EQUIPMENT_CRAFT_MORE_EXTREME,
-                _=>(BscTable.ITEM_CARD_PROCESS_TYPE)(-1)};
-        var rows=catalog.CardProcesses.List.FirstOrDefault(x=>x.ProcessType==type)?.ProcessDataList;
+        var rows=catalog.CardProcesses.List.FirstOrDefault(x=>x.ProcessType==BscTable.ITEM_CARD_PROCESS_TYPE.PROCESS_GEM_CRAFT)?.ProcessDataList;
         return target.Step>0&&target.Step<=rows?.Count?rows[target.Step-1]:null;
     }
+    private List<BscTable.ProcessData>? EquipmentForgeProcess(BscTable.ITEM_CARD_PROCESS_TYPE type) =>
+        catalog.CardProcesses.List.FirstOrDefault(x=>x.ProcessType==type)?.ProcessDataList;
     private bool CraftMaterials(CraftPlan plan,List<int> ids,List<int> quantities,uint count=1,bool gem=false)
     {
         if(ids.Count==0||ids.Count!=quantities.Count)return false;
@@ -171,30 +163,32 @@ internal sealed partial class ProtocolRouter
     {
         Reply Invalid(string reason)=>fail(reason,ServerErrorCode.ERROR_INVALID_ID);
         var owned=p.EquipmentItems.FirstOrDefault(x=>x.Sequence==seq);
-        var source=owned==null?null:catalog.Items.FirstOrDefault(x=>x.Id==owned.ItemId&&x.ItemType==BscTable.ITEM_TYPE.ITEM_TYPE_EQUIPMENT);
-        var target=catalog.Items.FirstOrDefault(x=>x.Id==targetId&&x.ItemType==BscTable.ITEM_TYPE.ITEM_TYPE_EQUIPMENT);
-        if(source==null||target==null||targetId==0||(awake?source.AwakningNextId:source.Next1Id)!=targetId)return Invalid("equipment does not have this upgrade path");
+        var source=owned==null?null:catalog.ItemsById.GetValueOrDefault((int)owned.ItemId);
+        var target=catalog.ItemsById.GetValueOrDefault((int)targetId);
+        if(source==null||target==null||!LocalEquipmentForge.IsRoute(source,target,awake))
+            return Invalid("所选装备没有这条锻造或觉醒路线，请刷新背包后重试。");
+        var recipe=LocalEquipmentForge.Build(source,target,awake,id=>catalog.ItemsById.GetValueOrDefault(id),EquipmentForgeProcess);
+        if(recipe==null)return Invalid("这条装备配方不可用。");
         if (catalog.StoryForgeSources.TryGetValue(source.Id, out var chapter) &&
-            (!p.StoryClears.Contains((uint)chapter.Id) && !ClaimedLegacyHongForge(p, chapter) ||
+            (!StoryCleared(p, chapter.Id) && !ClaimedLegacyHongForge(p, chapter) &&
+                (string.IsNullOrEmpty(chapter.FirstReward.ClaimKey) || !p.Activities.PermanentClaims.Contains(chapter.FirstReward.ClaimKey)) ||
                 chapter.RequiredHero != 0 && !HasStoryHero(p, chapter.RequiredHero)))
             return Invalid("先完成「" + chapter.Title + "」" +
                 (chapter.RequiredHero == 0 ? "" : "并持有" + chapter.RequiredHeroName));
-        if(EquipmentOwner(p,seq)!=cardSeq)return Invalid("equipment wearer does not match the request");
+        if(EquipmentOwner(p,seq)!=cardSeq)return Invalid("装备的穿戴状态已变化，请重新选择。");
         if(cardSeq!=0&&InTraining(p,cardSeq))return fail("finish training before changing this equipment",ServerErrorCode.ERROR_CARD_IN_TRAINING);
         if(cardSeq!=0) {
             if(!Owns(p,cardSeq))return Invalid("unknown equipment wearer");
             var card=catalog.RequireCard(p.CardIds[(int)cardSeq-1]);
             var state=p.CardStates.GetValueOrDefault(cardSeq)??new LocalCardState();
-            if(!FitsEquipment(target,card,state.Level))return Invalid("upgraded equipment does not fit the wearer's identity or level");
+            var wearer=LocalEquipmentForge.CheckWearer(target,card,state.Level);
+            if(wearer==LocalEquipmentForge.WearerCheck.CardLevel)
+                return fail($"穿戴卡牌需达到 {target.Level} 级。可提升卡牌等级，或卸下后在背包里锻造。",ServerErrorCode.ERROR_INVALID_USER_LEVEL);
+            if(wearer==LocalEquipmentForge.WearerCheck.WrongCard)return Invalid("锻造后的装备无法由这张卡牌穿戴。");
         }
-        var gate=awake?source.EquipmentType switch {
-            BscTable.EQUIPMENT_TYPE.EQUIPMENT_TYPE_NORMAL=>BscTable.CONTENT_OPEN_TYPE.CONTENTS_OPEN_EQUIPMENT_AWAKE_EXTREME,
-            BscTable.EQUIPMENT_TYPE.EQUIPMENT_TYPE_EXTREME=>BscTable.CONTENT_OPEN_TYPE.CONTENTS_OPEN_EQUIPMENT_AWAKE_MORE_EXTREME,
-            _=>BscTable.CONTENT_OPEN_TYPE.CONTENTS_OPEN_EQUIPMENT_CHANGE}:BscTable.CONTENT_OPEN_TYPE.CONTENTS_OPEN_ITEM_CRAFT_EQUIPMENT;
-        if(!FeatureOpen(p,gate))return Invalid("equipment crafting or awakening is not unlocked at this player level");
-        var process=CraftProcess(target,awake);
-        if(process==null||process.Probability!=100)return Invalid("unsupported equipment process configuration");
-        if((p.DebugFlags&(awake?LocalDebugFlags.FreeEquipmentAwake:LocalDebugFlags.FreeEquipmentCraft))!=0) {
+        if(!FeatureOpen(p,recipe.Gate))
+            return fail($"该功能在玩家达到 {catalog.ContentValue(recipe.Gate)} 级后开放。",ServerErrorCode.ERROR_INVALID_USER_LEVEL);
+        if((p.EffectiveDebugFlags&(awake?LocalDebugFlags.FreeEquipmentAwake:LocalDebugFlags.FreeEquipmentCraft))!=0) {
             target=DebugEquipmentTarget(p,source,target,awake,cardSeq);
             owned!.ItemId=(uint)target.Id;
             var changes=new List<PKUserItem>{EquipmentInfo(p,owned)};
@@ -202,7 +196,7 @@ internal sealed partial class ProtocolRouter
             else {var response=new GsEquipmentCraftOk{result=CraftResult.CRAFT_RESULT_SUCCESS,nowCoinInfo=Coins(p),changedCardInfo=CraftCardInfo(p,cardSeq)};response.userItemList.AddRange(changes);return ok(response);}
         }
         var plan=new CraftPlan(p,catalog);
-        if(!plan.Cost(target.Rank==0?0:process.CostGold)||!CraftMaterials(plan,awake?source.AwakningMaterialId:source.Material1Id,awake?source.AwakningMaterialValue:source.Material1Value))return fail(plan.Error,plan.Code);
+        if(!plan.Cost(recipe.Gold)||!CraftMaterials(plan,recipe.MaterialIds,recipe.Quantities))return fail(plan.Error,plan.Code);
         var items=plan.Commit();
         // Same unique instance, wearer and registration time survive both paths.
         // The APK converts this single row to old-ID -1 / new-ID +1 locally.
@@ -229,9 +223,9 @@ internal sealed partial class ProtocolRouter
             state=p.CardStates.GetValueOrDefault(r.cardSeq);
             if(state==null||state.GemIds[(int)r.slotIndex]!=r.baseGemId)return Invalid("selected gem is not in this socket");
         }
-        var process=CraftProcess(target);
+        var process=GemCraftProcess(target);
         if(process==null||process.Probability!=100)return Invalid("unsupported gem process configuration");
-        if((p.DebugFlags&LocalDebugFlags.FreeGemCraft)!=0) {
+        if((p.EffectiveDebugFlags&LocalDebugFlags.FreeGemCraft)!=0) {
             target=DebugStackTarget(p,source,target,true);
             var debugPlan=new CraftPlan(p,catalog);
             // The owned base is transformed, not duplicated. Catalysts and coins are free.

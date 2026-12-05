@@ -20,11 +20,13 @@
     <Compile Include="../../ServerBuildSource/LocalServer/WorldChatTest.cs" Link="WorldChatTest.cs" />
     <Compile Include="../../ServerBuildSource/LocalServer/MissionTest.cs" Link="MissionTest.cs" />
     <Compile Include="../../ServerBuildSource/LocalServer/LootTest.cs" Link="LootTest.cs" />
+    <Compile Include="../../ServerBuildSource/LocalServer/CraftingTest.cs" Link="CraftingTest.cs" />
     <Compile Include="../../ServerBuildSource/LocalServer/GachaTest.cs" Link="GachaTest.cs" />
     <Compile Include="../../ServerBuildSource/LocalServer/AdventureTest.cs" Link="AdventureTest.cs" />
     <Compile Include="../../ServerBuildSource/LocalServer/ShopTest.cs" Link="ShopTest.cs" />
     <Compile Include="../../ServerBuildSource/LocalServer/AttendanceTest.cs" Link="AttendanceTest.cs" />
     <Compile Include="../../ServerBuildSource/LocalServer/ActivityTest.cs" Link="ActivityTest.cs" />
+    <Compile Include="../../ServerBuildSource/LocalServer/EvilWarTest.cs" Link="EvilWarTest.cs" />
     <Compile Include="../../ServerBuildSource/LocalServer/UpgradeTowerTest.cs" Link="UpgradeTowerTest.cs" />
   </ItemGroup>
 </Project>

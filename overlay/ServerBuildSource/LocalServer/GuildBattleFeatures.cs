@@ -5,7 +5,7 @@ internal sealed partial class ProtocolRouter
         return new(){enemyGuildId=offer.Uid,enemyGuildLevel=MyGuild(p)!.Level,enemyGuildRank=offer.Rank,
             enemyGuildRankGrade=offer.Badge,enemyGuildNick=offer.Name,enemyGuildEmblemID=(uint)Guilds.Emblems[(int)(offer.Uid%(uint)Guilds.Emblems.Count)].Id};
     }
-    private uint GuildBattleRank(LocalGuild g)=>1u+(uint)AllGuilds.Count(x=>!x.Disbanded&&x.Id!=g.Id&&(x.Battle.Points>g.Battle.Points||x.Battle.Points==g.Battle.Points&&x.Id<g.Id));
+    private uint GuildBattleRank(LocalGuild g)=>g.Battle.Battles==0?0u:1u+(uint)AllGuilds.Count(x=>!x.Disbanded&&x.Battle.Battles>0&&x.Battle.Week==g.Battle.Week&&x.Id!=g.Id&&(x.Battle.Points>g.Battle.Points||x.Battle.Points==g.Battle.Points&&x.Id<g.Id));
     private GsGetGuildBattleRecordOk GuildBattleRecord(LocalGuild g)
     {
         var b=g.Battle;var result=new GsGetGuildBattleRecordOk{guildBattleRecord=new(){rank=GuildBattleRank(g),currentBattleCount=b.Battles,currentBattleWinCount=b.Wins,currentBattlePoint=b.Points,bestBattleCount=b.BestBattles,bestBattleWinCount=b.BestWins,bestBattlePoint=b.BestPoints}};
@@ -53,6 +53,7 @@ internal sealed partial class ProtocolRouter
         if(battle.operation==0){if(c.ActiveMode==29)ClearCompetitive(p);store.Save();return ok(new LocalRankCombatReply{entrance=CompetitiveEntrance(p),coins=Coins(p)});}
         if(battle.operation==3){if(battle.stamp==0||c.ActiveMode!=29||c.Stamp!=battle.stamp||p.ActiveBattleStamp!=battle.stamp)return Bad("stale guild battle retreat");ClearCompetitive(p);return ok(new LocalRankCombatReply{operation=3,stamp=battle.stamp,entrance=CompetitiveEntrance(p),coins=Coins(p)});}
         if(battle.operation==1){
+            if(g.Battle.Week!=GuildBattleWeek(Now))return Bad("previous guild ranking settlement is awaiting its original reward data; retry after server repair");
             if(p.ActiveStage!=null)return Bad("finish active battle before starting guild battle");
             if(r.Used>=level.MaxBattleCount)return Bad("guild battle entries exhausted",ServerErrorCode.ERROR_OVER_MAX_COUNT);
             if(r.Latest!=0&&Now<r.Latest+(ulong)catalog.Numbers[BscTable.NUMBER_TYPE.GUILD_BATLE_COOLTIME_SEC])return Bad("guild battle cooldown; wait or reset",ServerErrorCode.ERROR_INVALID_PVP_RESET_ENTRANCE_COUNT);

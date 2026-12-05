@@ -38,7 +38,9 @@ internal sealed partial class ProtocolRouter
     {
         if(request is GsGetArenaBattleEnemyDeckInfoRequest duel&&duel.friendlyBattle) {
             if(duel.targetUid==p.Uid||!p.Friends.Links.ContainsKey(duel.targetUid))return fail("friendly duel requires a current friend",ServerErrorCode.ERROR_NOT_FRIEND);
-            var opponent=store.Find(duel.targetUid)??Bots.Find(duel.targetUid)?.Profile;
+            var opponent=store.Find(duel.targetUid)??(Dedicated?null:Bots.DuelProfile(duel.targetUid));
+            if (Dedicated && opponent == null)
+                return fail("独立服的好友切磋仅支持真人玩家卡组",ServerErrorCode.ERROR_NOT_EXIST_PVP_AI_DECK);
             if(opponent==null)return fail("friend has no battle loadout",ServerErrorCode.ERROR_INVALID_ENEMY_DECK_CARD_INFO);
             var slots=DeckSlots(opponent,(uint)BscTable.USER_DECK_INDEX_TYPE.USER_DECK_INDEX_ARENA).Take(5).ToArray();
             if(!CompetitiveRoster(opponent,slots,5,out _))slots=opponent.Deck.Take(5).ToArray();

@@ -77,16 +77,23 @@ internal static class LocalFailureMessages
         if(reason.Contains("guild battle cooldown"))text="门派对抗战仍在冷却，请等待倒计时结束或使用重置功能。";
         if(reason.Contains("guild volunteer unavailable"))text="该同门助战卡今日已使用，或已不在同一门派，请更换卡牌。";
         if(reason.Contains("guild battle offer changed"))text="门派对手信息已变化，请返回门派对抗战重新选择。";
+        if(reason=="balanced lineup has a card without a balance template")text="武林至尊按平衡模板出战。请在卡组和替补中换下不支持本模式的卡牌。";
         if(command=="GS_HELPER_COSTUME_CRAFT_REQUEST") {
             if(code==ServerErrorCode.ERROR_INVALID_CRAFT_REQUEST)text="该服装已达强化上限，或所选强化路线无效，请重新选择服装。";
             if(code==ServerErrorCode.ERROR_NOT_ENOUGH_ITEM_COUNT)text="同款服装副本或布料不足，请查看强化界面的材料需求。";
         }
         if(command=="GS_RECEIVE_PROMOTION_REWARD_REQUEST"&&code==ServerErrorCode.ERROR_OVER_MAX_COUNT&&!reason.Contains("storage"))text="活动任务尚未完成，或该档奖励已经领取，请刷新活动进度。";
         if (reason==LocalCardRegistry.UniversalFragmentsDisabledMessage)text=reason;
+        if (reason.StartsWith("独立服", StringComparison.Ordinal) || reason.StartsWith("暂无", StringComparison.Ordinal) ||
+            reason.StartsWith("没有可用于", StringComparison.Ordinal))
+            text=reason+"。";
         if (reason.StartsWith("先完成「", StringComparison.Ordinal) ||
             reason is "先手动击败该魔王并通关本篇，才能扫荡" or "今日该魔王的扫荡次数不足" or
                 "请先通关老小篇，碎片用于升星" or "扫荡参数无效" or "奖励超过库存上限")
             text=reason+"。";
+        if (command == "GS_COMBINE_PIECE_REQUEST" && code == ServerErrorCode.ERROR_NOT_CLEARED_REQUIRE_STAGE &&
+            reason == LocalStoryChapter.ExtremeRecruitNotice)
+            return new FailPacket { errorCode = (uint)code, message = "BNSM/1\n" + reason };
         string id=((uint)code)+"/"+command.Replace("GS_","").Replace("_REQUEST","");
         return new FailPacket{errorCode=(uint)code,message="BNSM/1\n"+text+"\n问题编号："+id+"\n诊断："+reason};
     }

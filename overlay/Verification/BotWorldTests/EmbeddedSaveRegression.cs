@@ -6,6 +6,23 @@ using System.IO.Compression;
 
 internal static class EmbeddedSaveRegression
 {
+    public static async Task CheckMods(string androidFixture)
+    {
+        string workspace = Path.Combine(androidFixture, "embedded-mod-fixture-" + Guid.NewGuid().ToString("N"));
+        string selection = File.ReadAllText(Path.Combine(androidFixture, "enabled-mods.json"));
+        byte[] archive = File.ReadAllBytes("I:/BnsmModernWork/Builds/PhoneServer/server-content.zip");
+        try
+        {
+            await Bnsm.UnityHost.Host.Start(archive, workspace, Path.Combine(workspace, "evidence.json"), selection);
+            var effect = LocalHongCard.CreateEffect(LocalHongCard.FirstEffectId, _ => throw new InvalidOperationException());
+            if (!Bnsm.UnityHost.Host.Ready || !LocalContentPackages.LocalToolsEnabled ||
+                effect.EffectValue[1] != 209 || effect.EffectValue[2] != 266)
+                throw new InvalidDataException("The embedded host did not use the assistant's selected content.");
+            Console.WriteLine("PASS Android assistant JSON enabled local tools and the Hong patch in the full embedded host.");
+        }
+        finally { await Bnsm.UnityHost.Host.Stop(); }
+    }
+
     public static async Task Run(string root)
     {
         string evidence="I:/BnsmModernWork/Verification/android-manager-contract";

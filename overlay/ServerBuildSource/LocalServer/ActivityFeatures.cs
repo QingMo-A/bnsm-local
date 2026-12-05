@@ -12,6 +12,11 @@ internal sealed class LocalActivityState
     public HashSet<string> DailyClaims {get;set;}=[];
     public HashSet<string> WeeklyClaims {get;set;}=[];
     public HashSet<string> PermanentClaims {get;set;}=[];
+    public LocalBountyState Bounty {get;set;}=new();
+    public LocalFestivalState Festival {get;set;}=new();
+    public LocalFivefoldState Fivefold {get;set;}=new();
+    public LocalWaterNoteState WaterNote {get;set;}=new();
+    public LocalRechargeActivityState Recharge {get;set;}=new();
 }
 
 internal sealed class ActivityCatalog
@@ -64,7 +69,7 @@ internal sealed class ActivityCatalog
                 g.Counter=row.CheckType.ToString();g.Target=row.NeedCount;g.Rewards=Rewards(row.RewardIdType,row.RewardId,row.RewardQuantity);
             }
         }
-        string[] counters=["LOGIN","LEVEL","MCT_CLEAR_PVE","MCT_CLEAR_RESOURCE_DUNGEON","MCT_CAST_BATTLE_BOARD_DICE","MCT_WIN_CHALLENGE_STAGE","MCT_ENTER_RANKING_PVP","MCT_ENTER_ARENA_PVP","MCT_ENTER_BALANCE_PVP","MCT_LOGIN_GUILD_ATTENDANCE"];
+        string[] counters=["LOGIN","LEVEL","FESTIVAL_DIAMONDS_SPENT","MCT_CLEAR_PVE","MCT_CLEAR_RESOURCE_DUNGEON","MCT_CAST_BATTLE_BOARD_DICE","MCT_WIN_CHALLENGE_STAGE","MCT_ENTER_RANKING_PVP","MCT_ENTER_ARENA_PVP","MCT_ENTER_BALANCE_PVP","MCT_LOGIN_GUILD_ATTENDANCE"];
         if(Events.Count==0||Events.Select(x=>x.Id).Distinct().Count()!=Events.Count||Events.Any(e=>e.Id<900000||e.Id>int.MaxValue||string.IsNullOrWhiteSpace(e.Name)||e.Level<1||e.Period is not ("daily" or "weekly" or "once")||e.Goals.Count==0||e.Goals.Select(g=>g.Id).Distinct().Count()!=e.Goals.Count||e.Goals.Any(g=>g.Id==0||g.Id>int.MaxValue||g.Target<=0||e.Period=="once"&&g.Counter is not ("LEVEL" or "LOGIN" or "MCT_CLEAR_PVE")||!counters.Contains(g.Counter)||g.Rewards.Count is <1 or >3||g.Rewards.Any(r=>r.Count<=0||r.Type is not ("GOLD" or "CASH" or "ITEM")||r.Type=="ITEM"&&r.Id<=0))))
             throw new InvalidDataException("Invalid local activity definitions");
     }
@@ -77,7 +82,8 @@ internal sealed partial class ProtocolRouter
     internal static void RefreshActivityDay(LocalActivityState state,ulong now)
     {
         ulong day=AttendanceRules.DayIndex(now),week=(day+3)/7; // 1970-01-01 was Thursday; weeks start Monday.
-        if(state.Week!=week){state.Week=week;state.Weekly.Clear();state.WeeklyClaims.Clear();}
+        if(week>state.Fivefold.Week){state.Fivefold.Week=week;state.Fivefold.Wins.Clear();state.Fivefold.CompletionClaimed=false;}
+        if(state.Week!=week){state.Week=week;state.Weekly.Clear();state.WeeklyClaims.Clear();state.Bounty.ResetWeek();}
         if(state.Day!=day){state.Day=day;state.Daily.Clear();state.DailyClaims.Clear();state.Daily["LOGIN"]=1;state.Weekly["LOGIN"]=state.Weekly.GetValueOrDefault("LOGIN")+1;state.Total["LOGIN"]=(uint)Math.Min(uint.MaxValue,(ulong)state.Total.GetValueOrDefault("LOGIN")+1);}
         // Existing saves have no lifetime ledger. Begin at today's visit, without
         // manufacturing missed attendance days or resetting already claimed gifts.
@@ -85,7 +91,7 @@ internal sealed partial class ProtocolRouter
     }
     private void RefreshActivities(LocalPlayer p)
     {
-        ulong day=p.Activities.Day;bool migrate=!p.Activities.Total.ContainsKey("LOGIN");RefreshActivityDay(p.Activities,Now);if(day!=p.Activities.Day||migrate)store.Save();
+        ulong day=p.Activities.Day,trialWeek=p.Activities.Fivefold.Week;bool migrate=!p.Activities.Total.ContainsKey("LOGIN");RefreshActivityDay(p.Activities,Now);if(day!=p.Activities.Day||trialWeek!=p.Activities.Fivefold.Week||migrate)store.Save();
     }
     private void AddActivityProgress(LocalPlayer p,string counter,uint amount)
     {
@@ -94,7 +100,8 @@ internal sealed partial class ProtocolRouter
     private static HashSet<string> ActivityClaims(LocalPlayer p,ActivityCatalog.Event e)=>e.Period switch{"daily"=>p.Activities.DailyClaims,"weekly"=>p.Activities.WeeklyClaims,_=>p.Activities.PermanentClaims};
     private static string ActivityKey(ActivityCatalog.Event e,ActivityCatalog.Goal g)=>$"{e.Id}/{g.Id}";
     private static uint ActivityProgress(LocalPlayer p,ActivityCatalog.Event e,ActivityCatalog.Goal g)=>Math.Min((uint)g.Target,g.Counter=="LEVEL"?p.Level:(e.Period=="daily"?p.Activities.Daily:e.Period=="weekly"?p.Activities.Weekly:p.Activities.Total).GetValueOrDefault(g.Counter));
-    private bool ActivityHasRewards(LocalPlayer p)=>Activities.Events.Any(e=>p.Level>=e.Level&&e.Goals.Any(g=>ActivityProgress(p,e,g)>=g.Target&&!ActivityClaims(p,e).Contains(ActivityKey(e,g))));
+    private bool ActivityHasRewards(LocalPlayer p)=>Activities.Events.Any(e=>p.Level>=e.Level&&e.Goals.Any(g=>ActivityProgress(p,e,g)>=g.Target&&!ActivityClaims(p,e).Contains(ActivityKey(e,g)))) ||
+        p.Level >= LocalFestivalInfo.UnlockLevel && (FestivalDailyReady(p) || FestivalWeeklyReady(p));
     private static (DateTimeOffset Start,DateTimeOffset End) ActivityPeriod(ActivityCatalog.Event e,ulong now)
     {
         var local=DateTimeOffset.FromUnixTimeSeconds((long)now).ToOffset(TimeSpan.FromHours(8));
@@ -104,6 +111,9 @@ internal sealed partial class ProtocolRouter
     private GsGetPromotionUserInfoOk ActivityInfo(LocalPlayer p)
     {
         var result=new GsGetPromotionUserInfoOk{debugEnable=true};
+        AddWaterNoteInfo(p,result,Now);
+        AddWaterNoteFestivalInfo(p,result);
+        AddRechargeActivityInfo(p,result);
         foreach(var e in Activities.Events.Where(e=>p.Level>=e.Level)){
             var period=ActivityPeriod(e,Now);
             foreach(var g in e.Goals){
@@ -128,12 +138,59 @@ internal sealed partial class ProtocolRouter
             }
             result.promotionDataList.Add(row);
         }
+        if (p.Level >= 20 && LocalStoryChapter.Find(LocalStoryChapter.ExtremeFirstStage) != null)
+        {
+            var period = ActivityPeriod(new ActivityCatalog.Event { Period = "weekly" }, Now);
+            string start = period.Start.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            string end = period.End.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            result.promotionDataList.Add(new BscTable.PromotionData
+            {
+                Id = LocalStoryChapter.BountyEvent,
+                PromotionType = BscTable.PROMOTION_TYPE.PROMOTION_TYPE_CONTENTS_MISSION,
+                PromotionStyle = BscTable.PROMOTION_STYLE.PROMOTION_STYLE_CONTENTS_BANNER_MISSION,
+                PromotionNameAlias = "江湖悬赏簿",
+                SubTitleAlias = "炉火又明",
+                DescAlias = "挑战破境试锋，领取定向碎片和专武锻材。",
+                OpenPcLevel = 20, PrePromotionDate = start, StartDate = start, EndDate = end,
+                ViewPriority = priority++
+            });
+        }
+        if (p.Level >= LocalFestivalInfo.UnlockLevel)
+        {
+            var period = FestivalPeriod(Now);
+            string Date(ulong time) => DateTimeOffset.FromUnixTimeSeconds((long)time).ToOffset(TimeSpan.FromHours(8))
+                .ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+            result.promotionDataList.Add(new BscTable.PromotionData
+            {
+                Id = LocalFestivalInfo.EventId, PromotionType = BscTable.PROMOTION_TYPE.PROMOTION_TYPE_CONTENTS_MISSION,
+                PromotionStyle = BscTable.PROMOTION_STYLE.PROMOTION_STYLE_CONTENTS_BANNER_MISSION,
+                PromotionNameAlias = "江湖秘市 · 三匣寻珍", SubTitleAlias = "三匣寻珍", DescAlias = "完成任务领代币，开启宝匣并招募原版 SS。",
+                OpenPcLevel = LocalFestivalInfo.UnlockLevel, PrePromotionDate = Date(period.Start), StartDate = Date(period.Start),
+                EndDate = Date(period.End), ViewPriority = 1
+            });
+        }
+        if (p.Level >= LocalFivefoldTrials.UnlockLevel)
+            result.promotionDataList.Add(new BscTable.PromotionData {
+                Id=LocalFivefoldTrials.EventId, PromotionType=BscTable.PROMOTION_TYPE.PROMOTION_TYPE_CONTENTS_MISSION,
+                PromotionStyle=BscTable.PROMOTION_STYLE.PROMOTION_STYLE_CONTENTS_BANNER_MISSION,
+                PromotionNameAlias="五绝试炼", SubTitleAlias="四擂齐开", DescAlias="五盗、五极魔、五孙蟠、五柳天。选择常规试阵，或进入绝境连闯两波。",
+                OpenPcLevel=LocalFivefoldTrials.UnlockLevel, PrePromotionDate="2020-01-01 00:00:00",
+                StartDate="2020-01-01 00:00:00", EndDate="2099-01-01 00:00:00", ViewPriority=2
+            });
+        result.promotionDataList.Add(LocalWaterNoteActivity.Definition());
+        result.promotionDataList.AddRange(LocalWaterNoteFestival.Definitions(WaterNotePeriod(p),WaterNotePoolPeriod(p)));
+        result.promotionDataList.Add(LocalRechargeActivity.Definition(RechargePeriod(p)));
         result.totalCount=result.currentCount=(uint)result.promotionDataList.Count;return result;
     }
     private Reply? HandleActivities(string name,object? request,LocalPlayer p,SessionKeyInfo session,byte[] payload,Func<object?,Reply> ok,Func<string,ServerErrorCode,Reply> fail)
     {
         if(name=="GS_GET_PROMOTION_USER_INFO_REQUEST")return ok(ActivityInfo(p));
         if(name=="GS_GET_DEBUG_PROMOTION_DATA_REQUEST")return ok(ActivityDefinitions(p));
+        if(request is GsBuyPromotionPackageRequest buy)return BuyWaterNotePackage(p,buy,session,payload,ok,fail);
+        var waterNote=HandleWaterNoteFestival(name,request,p,session,payload,ok,fail);
+        if(waterNote!=null)return waterNote;
+        var recharge=HandleRechargeActivity(name,request,p,session,payload,ok,fail);
+        if(recharge!=null)return recharge;
         if(request is not GsReceivePromotionRewardRequest claim)return null;
         return FeatureReceipt(p,p.ActivityReceipts,name,session,payload,()=>{
             var e=Activities.Events.FirstOrDefault(e=>e.Id==claim.eventId);var goal=e?.Goals.FirstOrDefault(g=>g.Id==claim.dataId);

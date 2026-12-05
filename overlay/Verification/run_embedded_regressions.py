@@ -3,7 +3,7 @@ from pathlib import Path
 import hashlib,json,subprocess,time
 ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/'Verification/android-embedded-regressions';OUT.mkdir(exist_ok=True)
-CASES=['chain-test','world-war-test','competitive-test','manual-pvp-test','castle-lifecycle-test','castle-invasion-test','castle-monster-test','world-raid-test','rank-deck-test','skill-enchant-test','loot-regression','resource-missions-test','activity-expansion-test','guild-battle-test','guild-bots-test','battle-lifecycle-test']
+CASES=['world-chat-test','pvp-difficulty-test','chain-test','world-war-test','competitive-test','manual-pvp-test','castle-lifecycle-test','castle-invasion-test','castle-monster-test','world-raid-test','rank-deck-test','skill-enchant-test','loot-regression','resource-missions-test','activity-expansion-test','fivefold-test','festival-test','guild-battle-test','guild-bots-test','battle-lifecycle-test','social-repair-test','faction-test','stamina-friend-test','hong-air-test','document-test','content-handshake-test']
 checks=[]
 for name in CASES:
     started=time.monotonic()

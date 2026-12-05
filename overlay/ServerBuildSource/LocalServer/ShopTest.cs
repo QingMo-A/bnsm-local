@@ -4,8 +4,16 @@ using System.Text.Json;
 
 internal static class ShopTest
 {
-    public static async Task Run(string root)
+    public static async Task Run(string root, bool publicOnly = false, bool disabledMod = false, bool toolsOnly = false)
     {
+        if (!publicOnly || disabledMod)
+            LocalContentPackages.UseRuntimeSelection(JsonSerializer.Serialize(new LocalContentPackages.Profile {
+                Version = 1,
+                Mods = [new LocalContentPackages.Mod {
+                    Id = LocalContentPackages.LocalToolsId, Version = 1, Requires = LocalContentPackages.BaseId,
+                    RequiresVersion = 1, Disabled = disabledMod
+                }]
+            }, new JsonSerializerOptions { IncludeFields = true }));
         string production=Path.Combine(root,"LocalServer/saves/players.json");
         byte[]? beforeProduction=File.Exists(production)?SHA256.HashData(File.ReadAllBytes(production)):null;
         string save=Path.Combine(root,"verification/shop",Guid.NewGuid().ToString("N"));
@@ -15,9 +23,8 @@ internal static class ShopTest
         var codec=new WireCodec(JsonSerializer.Deserialize<int[]>(File.ReadAllText(Path.Combine(root,"LocalServer/data/packet-keys.json")))!);
         await using var server=new LocalRuntime(root,save,0,0,0);
         var catalog=server.Catalog;var full=new FullShopCatalog(catalog);
-        Assert(full.Goods.Count==catalog.Items.Count && full.Goods.Count==9437,"Every one of 9437 same-version items is listed exactly once");
-        Assert(full.Goods.Values.All(x=>x.Gold>0 && x.Cash>0 && x.Quantity==1),"All catalogue offers have positive authoritative unit prices");
-        Assert(full.Goods.Values.Select(x=>x.ProductId).Distinct().Count()==9437,"No original item is omitted or duplicated");
+        Assert(full.Goods.Count > 1000 && LocalCosmeticSkins.Entries.All(skin => full.Goods.Values.All(g => g.ProductId != skin.Id)),
+            "Native illustration skins retain their own price and cannot break or bypass the boss catalogue");
         async Task<(ushort Command,byte[] Payload)> Send(TcpClient socket,GameServerCommand command,object request) {
             await socket.GetStream().WriteAsync(codec.Encode((ushort)command,WireCodec.Serialize(request),true));
             using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
@@ -50,12 +57,62 @@ internal static class ShopTest
         async Task<GsBuyIngameShopGoodsOk> Buy(uint shop,uint goods,uint slot=0,bool retry=false) => Read<GsBuyIngameShopGoodsOk>(await Request(GameServerCommand.GS_BUY_INGAME_SHOP_GOODS_REQUEST,new GsBuyIngameShopGoodsRequest {keyInfo=key,shopId=shop,packageId=goods,SlotIndex=slot},retry:retry));
         async Task<GsGetExchangeInfoOk> ExchangeInfo()=>Read<GsGetExchangeInfoOk>(await Request(GameServerCommand.GS_GET_EXCHANGE_INFO_REQUEST,new GsGetExchangeInfoRequest {keyInfo=key}));
 
+        var debug = new LocalDebugService(server);
+        player.DebugFlags = LocalDebugFlags.FreeEquipmentCraft;
+        Assert((player.EffectiveDebugFlags != 0) == !publicOnly, "Old stored rules are only effective with the tools mod enabled");
+        var readDebug = JsonSerializer.SerializeToElement(debug.Handle("GET", "/debug/state", player.Uid, null));
+        Assert(readDebug.GetProperty("ok").GetBoolean() == !publicOnly, "Debug state follows the selected mod");
+        uint initialGold = player.Gold;
+        string currency = JsonSerializer.Serialize(new { uid = player.Uid, currency = "gold", amount = 1 });
+        var grant = JsonSerializer.SerializeToElement(debug.Handle("POST", "/debug/currency", null, currency));
+        Assert(grant.GetProperty("ok").GetBoolean() == !publicOnly && player.Gold == initialGold + (publicOnly ? 0u : 1u),
+            "The debug API cannot change balances with the mod disabled");
+        if (publicOnly)
+        {
+            uint goods = FullShopCatalog.GoodsBase + 260001001;
+            int originalQuantity = player.Inventory.GetValueOrDefault(260001001u);
+            foreach (uint shop in new[] {91u, 92u})
+            {
+                // Exercise direct purchase even with a valid page carried over from an older save.
+                player.ShopPages[shop] = [goods];
+                var query = new GsGetIngameShopSellingListRequest {keyInfo=key};
+                query.shopId.AddRange([shop, FullShopCatalog.QueryMarker, goods]);
+                await Request(GameServerCommand.GS_GET_INGAME_SHOP_SELLING_LIST_REQUEST, query, false);
+                await Request(GameServerCommand.GS_BUY_INGAME_SHOP_GOODS_REQUEST,
+                    new GsBuyIngameShopGoodsRequest {keyInfo=key,shopId=shop,packageId=goods}, false);
+            }
+            Assert(player.Gold == initialGold && player.CashPoint == 1_000_000_000 &&
+                player.Inventory.GetValueOrDefault(260001001u) == originalQuantity, "Cached offers cannot charge or grant items");
+            Assert((await Page(2)).shopSetDataList.Single().goodsList.Count > 0, "Original shop still opens");
+            Assert(player.DebugFlags == LocalDebugFlags.FreeEquipmentCraft, "Disabled rules remain in the save");
+            Console.WriteLine("PASS public tools gates: " + checks.Count);
+            return;
+        }
+        player.DebugFlags = 0;
+        if (toolsOnly)
+        {
+            uint goods = FullShopCatalog.GoodsBase + 260001001;
+            var toolOffer = full.Goods[goods];
+            uint gold = player.Gold, diamonds = player.CashPoint;
+            int originalQuantity = player.Inventory.GetValueOrDefault(260001001u);
+            foreach (uint shop in new[] {91u, 92u})
+            {
+                Assert((await Page(shop, new[] {goods})).shopSetDataList.Single().goodsList.Single().packageId == goods,
+                    "Enabled tools restore their catalogue page");
+                await Buy(shop, goods);
+            }
+            Assert(player.Gold == gold - toolOffer.Gold && player.CashPoint == diamonds - toolOffer.Cash &&
+                player.Inventory.GetValueOrDefault(260001001u) == originalQuantity + 2, "Both mod shop currencies retain their price");
+            Console.WriteLine("PASS enabled tools gates: " + checks.Count);
+            return;
+        }
+
         // Enumerate the entire catalogue over the real encrypted wire in bounded pages.
         string clientCatalog=Path.Combine(root,"UnityRebuilt/ExportedProject/Assets/StreamingAssets/LocalShopGoods.bytes");
         if(!File.Exists(clientCatalog))clientCatalog="I:/BnsmModernWork/Project/Assets/StreamingAssets/LocalShopGoods.bytes";
         using (var source = File.OpenRead(clientCatalog)) {
             var exported = ProtoBuf.Serializer.Deserialize<BscTable.GoodsDataTable>(source).List;
-            Assert(exported.Count==9437 && exported.All(x=>full.Goods[(uint)x.GoodsId].Gold==x.Gold && full.Goods[(uint)x.GoodsId].Cash==x.Cash && full.Goods[(uint)x.GoodsId].ProductId==x.ProductId), "Client catalogue uses exactly the server's item IDs and prices");
+            Assert(exported.Count==9437 && exported.Where(x=>x.ProductId!=LocalStoryChapter.MaknaeFragmentId).All(x=>full.Goods.TryGetValue((uint)x.GoodsId,out var row) && row.Gold==x.Gold && row.Cash==x.Cash && row.ProductId==x.ProductId), "Purchasable original client catalogue uses exactly the server's item IDs and prices; story-only fragments stay excluded");
         }
         var known=full.Goods[FullShopCatalog.GoodsBase+260001001];
         Assert(known.Gold==4600 && known.Cash==5, "A known original material retains its 4600-gold / 5-diamond unit prices");

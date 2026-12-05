@@ -12,6 +12,17 @@ internal static class PvpDifficultyRegression
         uint persistedUid=0,persistedEliteUid=0;byte[] persistedPreview=[],persistedElite=[];string account="";
         await using(var runtime=new LocalRuntime(root,Path.Combine(folder,"saves"),0,0,0,false)){
             CompetitiveRegression.Prepare(runtime);var p=runtime.Store.All().Single();account=p.Account;
+            var draft= new LocalBotBuilder(runtime.Catalog);
+            var legacyTuning=new LocalBotBuildTuning(99,8,.7,.85);
+            var coordinatedTuning=legacyTuning with { Coordinated=true };
+            var drafts=Enumerable.Range(1,12).Select(seed=>(
+                Before:draft.Build(910001,"control", "expert","control",seed,0,tuning:legacyTuning).Profile.CardIds,
+                After:draft.Build(910001,"control", "expert","control",seed,0,tuning:coordinatedTuning).Profile.CardIds)).ToArray();
+            int oldChains=drafts.Count(d=>HasBasicControlChain(runtime.Catalog,d.Before));
+            int newChains=drafts.Count(d=>HasBasicControlChain(runtime.Catalog,d.After));
+            Check(newChains>oldChains,$"Actual enemy-control follow-up pairings in 12 expert control drafts: {oldChains} -> {newChains}");
+            Check(drafts.Select(d=>string.Join(',',d.After)).Distinct().Count()>1,"Coordinated drafts retain seed-driven variety");
+            samples.Add(new{stage="control-lineups",oldChains,newChains,lineup=drafts[0].After});
             string residents=JsonSerializer.Serialize(runtime.Router.Bots.All());
             using var peer=new Peer(root);await peer.Login(runtime,p.Account);
             foreach(var stage in new (string Name,uint Battles,uint Wins,uint Rank,uint Losses,uint Level,int Base)[]{("new",0u,0u,10000u,0u,99u,1),("intermediate",30u,20u,8000u,0u,99u,2),("advanced",150u,80u,800u,0u,99u,3),("loss-relief",150u,80u,800u,3u,99u,2),("low-level",150u,80u,9000u,0u,40u,1),("mid-level",150u,80u,8000u,0u,80u,2)}){
@@ -90,6 +101,9 @@ internal static class PvpDifficultyRegression
                 var target=infinite.enemyList.First(x=>x.enemyRankGrade==badge);var spec=p.Competitive.Offers[31].Single(x=>x.Uid==target.enemyUid);
                 var teams=await peer.Request<GsGetInfiniteArenaBattleEnemyDeckInfoOk>(GameServerCommand.GS_GET_INFINITE_ARENA_BATTLE_ENEMY_DECK_INFO_REQUEST,new GsGetInfiniteArenaBattleEnemyDeckInfoRequest{targetUid=target.enemyUid});
                 Check(teams.battleCardInfoList.Count==15&&teams.formationInfoList.Count==3,"Infinite category "+badge+" contains three complete native teams");
+                Check(teams.battleCardInfoList.Select(card=>runtime.Catalog.RequireCard(card.cardId).EvolveFirstAncestor).Distinct().Count()==15 &&
+                    infinite.enemyList.All(entry=>entry.enemyUid!=LocalQingMoIdentity.Uid),
+                    "Infinite category "+badge+" uses fifteen distinct families and excludes the exhibition opponent");
                 int stars=new[]{3,5,6,8,12}[spec.Grade];
                 Check(teams.battleCardInfoList.All(x=>runtime.Catalog.Cards.Single(c=>c.Id==x.cardId).Rank==stars),"Infinite category "+badge+" keeps all fifteen enemy cards at the selected star tier");
             }
@@ -151,6 +165,30 @@ internal static class PvpDifficultyRegression
             Check(WireCodec.Serialize(elite).SequenceEqual(persistedElite),"Restart restores all fifteen elite cards with identical engraving, growth and skills");
         }
         var report=new{passed=true,checks,samples,folder,normalSaveUsed=false,serverCoreSha256=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(ProtocolRouter).Assembly.Location))).ToLowerInvariant()};
-        File.WriteAllText("I:/BnsmModernWork/Verification/pvp-difficulty-server-latest.json",JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));Console.WriteLine("PVP_DIFFICULTY_PASSED "+checks.Count);
+#if !BNSM_EMBEDDED_TESTS
+        File.WriteAllText("I:/BnsmModernWork/Verification/pvp-difficulty-server-latest.json",JsonSerializer.Serialize(report,new JsonSerializerOptions{WriteIndented=true}));
+#endif
+        Console.WriteLine("PVP_DIFFICULTY_PASSED "+checks.Count);
+    }
+
+    private static bool HasBasicControlChain(GameCatalog catalog, List<uint> roster)
+    {
+        var pairs=new[]{(BscTable.SEFFECT_TYPE.SEFFECT_STUN,BscTable.SEFFECT_EVENT_TYPE.SEFFECT_EVENT_ENEMY_STUN),
+            (BscTable.SEFFECT_TYPE.SEFFECT_KNEEL,BscTable.SEFFECT_EVENT_TYPE.SEFFECT_EVENT_ENEMY_KNEEL),
+            (BscTable.SEFFECT_TYPE.SEFFECT_SWOON,BscTable.SEFFECT_EVENT_TYPE.SEFFECT_EVENT_ENEMY_SWOON),
+            (BscTable.SEFFECT_TYPE.SEFFECT_DOWN,BscTable.SEFFECT_EVENT_TYPE.SEFFECT_EVENT_ENEMY_DOWN),
+            (BscTable.SEFFECT_TYPE.SEFFECT_AIR,BscTable.SEFFECT_EVENT_TYPE.SEFFECT_EVENT_ENEMY_AIR)};
+        var cards=roster.Select(id=>catalog.RequireCard(id)).ToArray();
+        foreach(var opener in cards)
+        {
+            if(!catalog.Skills.TryGetValue(opener.ActiveSkillId[0],out var skill)||skill.TargetType!=BscTable.TARGET_TYPE.TARGET_ENEMY)continue;
+            var opens=skill.SkillEffectId.Where(catalog.SkillEffects.ContainsKey).Select(id=>catalog.SkillEffects[id]);
+            foreach(var (control,trigger) in pairs)
+                if(opens.Any(effect=>effect.EventType==BscTable.SEFFECT_EVENT_TYPE.SEFFECT_EVENT_NONE&&effect.EffectType.Contains(control))&&
+                    cards.Where(card=>card!=opener).Any(card=>card.PassiveSkillId.Take(3).Where(catalog.Skills.ContainsKey)
+                        .SelectMany(id=>catalog.Skills[id].SkillEffectId).Where(catalog.SkillEffects.ContainsKey).Any(id=>catalog.SkillEffects[id].EventType==trigger)))
+                    return true;
+        }
+        return false;
     }
 }

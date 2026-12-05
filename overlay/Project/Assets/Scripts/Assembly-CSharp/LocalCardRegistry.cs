@@ -42,6 +42,7 @@ internal static class LocalCardRegistry
     internal static bool AllowsUniversalFragments(CardData card)
     {
         int family = card.EvolveFirstAncestor > 0 ? card.EvolveFirstAncestor : card.Id;
+        if (LocalDataMods.HasFlag("Card", card.Id, "NoUniversalFragments") || LocalDataMods.HasFlag("Card", family, "NoUniversalFragments")) return false;
         return FindExtensionForCard(family)?.AllowUniversalFragments ?? !OriginalFamiliesRequiringOwnFragments.Contains(family);
     }
 
@@ -70,6 +71,7 @@ internal static class LocalCardRegistry
                 foreach (var entry in Entries)
                     for (int id = entry.FirstCardId; id <= entry.LastCardId; id++) Add(id, entry);
             if (includePrototype) Add(LocalOriginalCardDefinition.CardId, null);
+            if (includeCustom) foreach (int id in LocalDataMods.RowIds("Card")) if (!registrations.ContainsKey(id)) Add(id, null);
         }
 
         private void Add(int id, Entry entry)
@@ -80,18 +82,36 @@ internal static class LocalCardRegistry
             ids.Add(id);
         }
 
+        private CardData BaseCard(int id)
+        {
+            registrations.TryGetValue(id, out var entry);
+            bool prototype = includePrototype && LocalOriginalCardDefinition.IsCard(id);
+            if (entry == null && !prototype) return original(id, true);
+            var card = prototype ? LocalOriginalCardDefinition.CreateCard(original(LocalOriginalCardDefinition.SourceCardId, true)) :
+                entry.CreateCard(id - entry.FirstCardId + 1, template => original(template, true));
+            initializeGenerated?.Invoke(card, entry);
+            return card;
+        }
+
         internal CardData Get(int id, bool constCache = false)
         {
             if (!registrations.TryGetValue(id, out var entry)) return null;
             bool prototype = includePrototype && LocalOriginalCardDefinition.IsCard(id);
-            if (entry == null && !prototype) return original(id, constCache);
+            bool data = LocalDataMods.HasRow("Card", id) || LocalDataMods.PortraitFor(id) != null;
+            if (entry == null && !prototype && !data) return original(id, constCache);
             if (!generated.TryGetValue(id, out var card))
             {
-                card = prototype
-                    ? LocalOriginalCardDefinition.CreateCard(original(LocalOriginalCardDefinition.SourceCardId, true))
-                    : entry.CreateCard(id - entry.FirstCardId + 1, template => original(template, true));
-                if (card.Id != id) throw new InvalidDataException("Registered card has the wrong ID: " + id);
-                initializeGenerated?.Invoke(card, entry);
+                card = BaseCard(id);
+                if (data)
+                {
+                    var source = !LocalDataMods.HasRow("Card", id) && card != null ? LocalHongCard.Copy(card) : card;
+                    card = LocalDataMods.Apply("Card", id, template => template == id ? source : BaseCard(template));
+#if !BNSM_SERVER
+                    card.UpdateModifyStatus();
+                    LocalModPortraits.ApplyToCard(card);
+#endif
+                }
+                if (card == null || card.Id != id) throw new InvalidDataException("Registered card has the wrong ID: " + id);
                 generated.Add(id, card);
             }
             return card;
@@ -118,10 +138,20 @@ internal static class LocalCardRegistry
         Entries.SelectMany(entry => entry.CreateEquipment(original));
     internal static bool IsEquipment(int id) => Entries.Any(entry => entry.IsEquipment(id));
     internal static IEnumerable<GoodsData> MarketPreviews() => Entries.SelectMany(entry => entry.MarketRows());
-    internal static IEnumerable<SkillEnchantData> EnchantGroups(Func<int, SkillEnchantData> original) =>
-        Entries.Where(entry => entry.CreateEnchantGroups != null).SelectMany(entry => entry.CreateEnchantGroups(original)).ToArray();
-    internal static IEnumerable<TranscendenceData> TranscendenceRows(Func<int, TranscendenceData> original) =>
-        Entries.Where(entry => entry.CreateTranscendence != null).SelectMany(entry => entry.CreateTranscendence(original)).ToArray();
+    internal static IEnumerable<SkillEnchantData> EnchantGroups(Func<int, SkillEnchantData> original)
+    {
+        var rows = Entries.Where(entry => entry.CreateEnchantGroups != null).SelectMany(entry => entry.CreateEnchantGroups(original)).ToDictionary(row => row.SkillEnchantGroupID);
+        var templates = new Dictionary<int, SkillEnchantData>(rows);
+        foreach (var row in LocalDataMods.ExtraRows("Enchant", id => templates.TryGetValue(id, out var value) ? value : original(id))) rows[row.SkillEnchantGroupID] = row;
+        return rows.Values.ToArray();
+    }
+    internal static IEnumerable<TranscendenceData> TranscendenceRows(Func<int, TranscendenceData> original)
+    {
+        var rows = Entries.Where(entry => entry.CreateTranscendence != null).SelectMany(entry => entry.CreateTranscendence(original)).ToDictionary(row => row.CardId);
+        var templates = new Dictionary<int, TranscendenceData>(rows);
+        foreach (var row in LocalDataMods.ExtraRows("Transcendence", id => templates.TryGetValue(id, out var value) ? value : original(id))) rows[row.CardId] = row;
+        return rows.Values.ToArray();
+    }
     internal static SkillData CreatePrototypeSkill(int id, Func<int, CardData> originalCard, Func<int, SkillData> originalSkill)
     {
         int slot = id - LocalOriginalCardDefinition.FirstSkillId;
