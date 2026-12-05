@@ -47,7 +47,8 @@ def text_bytes(path):
 
 def ignored(directory, entries):
     return [entry for entry in entries if entry.casefold() in PRIVATE_NAMES or
-            entry.casefold().endswith((".bnsm-save.zip", ".jks", ".keystore", ".pfx", ".p12"))]
+            entry.casefold().endswith((".bnsm-save.zip", ".jks", ".keystore", ".pfx", ".p12")) or
+            entry.casefold().startswith(("localzhouyu", "localclientzhouyu", "localclientdatamodprobe"))]
 
 
 def apply_patches(project, rows):

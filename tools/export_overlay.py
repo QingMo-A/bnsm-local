@@ -45,9 +45,9 @@ def public_source_path(path):
 
 
 def standalone(path):
-    ext = Path(path).suffix
     if not public_source_path(path):
         return False
+    ext = Path(path).suffix
     if path in {"ServerBuildSource/ContentPackages.props", "Research/AndroidInProcess/Compatibility/UnityPortable.csproj"}:
         return True
     if path in PLATFORM_FILES or path.startswith(PLATFORM_PREFIXES) and ext.lower() in PLATFORM_EXTENSIONS:
