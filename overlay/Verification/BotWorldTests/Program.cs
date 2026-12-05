@@ -4,8 +4,10 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 
-string root = Directory.GetCurrentDirectory();
-string preview = Path.Combine(root, "WindowsPreview");
+string current = Directory.GetCurrentDirectory();
+string localPreview = Path.Combine(current, "WindowsPreview");
+string root = Directory.Exists(Path.Combine(localPreview, "LocalServer", "data")) ? localPreview : current;
+string preview = root;
 if(args.Contains("--cosmetic-skin-catalog")){CosmeticSkinRegression.Audit(preview,args.SkipWhile(a=>a!="--cosmetic-skin-catalog").Skip(1).FirstOrDefault());return;}
 if(args.Contains("--recharge-catalog")){RechargeActivityRegression.Audit(preview);return;}
 if(args.Contains("--recharge-activity-test")){await RechargeActivityRegression.Run(preview);return;}
