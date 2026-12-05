@@ -21,3 +21,10 @@
 更新覆盖阵营对决、探索与天梯、门派奖励、好友体力、一统天下阵亡状态、活动礼包和兑换、装备图鉴及物品出处。通用数据模组接口同时用于客户端和共用服务端核心。可选模组清单及打包工具在 `feature/mod-tools`。
 
 客户端补丁优先接受 v28 源码，也接受上一版公开覆盖层或文件哈希匹配的本地开发源码。先执行 `hydrate` 再构建。客户端编译需准备 `patches/client.json` 中的 `localGenerated` 输入。需要额外补齐素材时，按相对路径将文件放入自备的 `--local-extras` 目录。
+
+
+## 部署和平台工具
+
+Ubuntu 独立服脚本位于 `overlay/ServerBuildSource/WindowsHost/Ubuntu`。Windows 独立服脚本在同级 `Dedicated` 目录。iOS 助手和 Xcode 构建脚本位于 `overlay/IosSaveManager` 和 `overlay/Tools/iOS`。
+
+运行 Windows 预览启动脚本前，需自备游戏和本地服务端安装。可选启动画面使用同目录的 `StartupSplash.png`。Rust 启动器源码在独立的 `feature/rust-launcher` 分支。

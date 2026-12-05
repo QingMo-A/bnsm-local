@@ -1,0 +1,21 @@
+[Unit]
+Description=Bnsm dedicated game server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bnsm
+Group=bnsm
+WorkingDirectory=/opt/bnsm
+ExecStart=/usr/bin/python3 /opt/bnsm/server-control.py run
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=60
+KillMode=mixed
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

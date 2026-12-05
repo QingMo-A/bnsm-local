@@ -1,0 +1,48 @@
+name: Build standalone iOS assistant
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Private release tag for the standalone assistant
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  assistant:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify backup and request storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^ios-[a-z0-9-]+$ ]]
+          test "$(gh api "repos/$GH_REPO" --jq '.private')" = true
+          xcrun swiftc -swift-version 5 IosSaveManager/AssistantStore.swift IosSaveManager/AssistantStoreCheck.swift -o "$RUNNER_TEMP/assistant-check"
+          "$RUNNER_TEMP/assistant-check"
+      - name: Archive standalone ARM64 app
+        run: python3 IosSaveManager/build_ipa.py --output "$RUNNER_TEMP/assistant"
+      - name: Keep the private test build
+        if: inputs.release_tag == 'ios-assistant-ci'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-assistant
+          path: |
+            ${{ runner.temp }}/assistant/BnsmAssistant-iOS-unsigned.ipa
+            ${{ runner.temp }}/assistant/assistant-package-report.json
+      - name: Publish verified assistant to the private release
+        if: inputs.release_tag != 'ios-assistant-ci'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO" --jq '.private')" = true
+          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/assistant/BnsmAssistant-iOS-unsigned.ipa" "$RUNNER_TEMP/assistant/assistant-package-report.json" --clobber

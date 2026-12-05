@@ -1,0 +1,10 @@
+{
+  "address": "",
+  "directoryPort": 10101,
+  "loginPort": 10102,
+  "gamePort": 10103,
+  "adminPort": 58601,
+  "tlsCertificate": "",
+  "tlsPasswordFile": "",
+  "allowLegacyLan": false
+}
