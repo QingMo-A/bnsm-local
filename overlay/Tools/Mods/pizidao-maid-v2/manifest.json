@@ -1,0 +1,15 @@
+{
+  "Id": "qingmo.pizidao-maid",
+  "Version": 2,
+  "Requires": "qingmo.data-mods",
+  "RequiresVersion": 1,
+  "Patches": [],
+  "Data": {
+    "Rules": {
+      "Path": "rules.json",
+      "Sha256": "987259f7384620123eef7a0f02a6128d27867a49b1d96430072c5f9e0a2c61d6",
+      "Bytes": 75
+    },
+    "Assets": []
+  }
+}

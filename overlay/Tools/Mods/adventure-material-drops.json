@@ -1,0 +1,7 @@
+{
+  "Id": "qingmo.adventure-material-drops",
+  "Version": 1,
+  "Requires": "qingmo.base",
+  "RequiresVersion": 1,
+  "Patches": []
+}

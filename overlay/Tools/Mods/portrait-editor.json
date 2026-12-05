@@ -1,0 +1,7 @@
+{
+  "Id": "qingmo.portrait-editor",
+  "Version": 1,
+  "Requires": "qingmo.base",
+  "RequiresVersion": 1,
+  "Patches": []
+}

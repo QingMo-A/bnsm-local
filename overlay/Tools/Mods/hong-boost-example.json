@@ -1,0 +1,12 @@
+{
+  "Id": "qingmo.hong-boost-example",
+  "Version": 1,
+  "Requires": "qingmo.hong",
+  "RequiresVersion": 1,
+  "Patches": [
+    {
+      "CardId": 1900040001,
+      "FirstSkillDamagePercent": 110
+    }
+  ]
+}

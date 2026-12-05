@@ -1,0 +1,7 @@
+{
+  "Id": "qingmo.local-tools",
+  "Version": 1,
+  "Requires": "qingmo.base",
+  "RequiresVersion": 1,
+  "Patches": []
+}
