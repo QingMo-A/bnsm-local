@@ -34,6 +34,13 @@ STORY_RESOURCES = {
 
 def standalone(path):
     ext = Path(path).suffix
+    if path == "WindowsPreview/ServerConnection.ps1":
+        return True
+    if path.startswith("Tools/WindowsLauncher/"):
+        member = path.removeprefix("Tools/WindowsLauncher/")
+        return member in {"Cargo.toml", "Cargo.lock", "README.md", "build.rs", "verify.py", "verify_import.py"} or bool(
+            re.fullmatch(r"src/[a-z_]+\.rs", member)
+        )
     if path.startswith("ServerBuildSource/"):
         return ext in {".cs", ".csproj", ".xml"} and Path(path).name != "TableExtractor.cs"
     if path.startswith("AndroidSaveManager/"):
