@@ -14,7 +14,10 @@ fn main() {
     }
     println!("cargo:rerun-if-changed={}", source.display());
     let png = fs::read(source).expect("read the game icon");
-    assert!(png.len() >= 24 && png.starts_with(b"\x89PNG\r\n\x1a\n"), "requires a PNG");
+    assert!(
+        png.len() >= 24 && png.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "requires a PNG"
+    );
     assert_eq!(
         &png[16..24],
         [0, 0, 1, 0, 0, 0, 1, 0],
