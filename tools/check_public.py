@@ -17,6 +17,13 @@ MAX_BYTES = 6 * 1024 * 1024
 def allowed(path):
     if path in ROOT_ALLOWED:
         return True
+    if path == "overlay/WindowsPreview/ServerConnection.ps1":
+        return True
+    if path.startswith("overlay/Tools/WindowsLauncher/"):
+        member = path.removeprefix("overlay/Tools/WindowsLauncher/")
+        return member in {"Cargo.toml", "Cargo.lock", "README.md", "build.rs", "verify.py", "verify_import.py"} or bool(
+            re.fullmatch(r"src/[a-z_]+\.rs", member)
+        )
     if path.startswith("overlay/"):
         file = path.removeprefix("overlay/")
         return standalone(file) or authored_project_asset(file) or prior_client_source(file)
