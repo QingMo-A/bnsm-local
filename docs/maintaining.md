@@ -8,6 +8,10 @@
 
 原版资源处理的三个步骤可单独运行。更换 APK、热更新资源或 AssetRipper 版本容易改变导出的 GUID 和反编译文本。要支持新的本地基底，先对照补丁输入校验，再单独验证 Unity 场景引用及启动。保存兼容版本记录和修复步骤即可。
 
+服务端授权文件位于 `overlay/ServerBuildSource/Licensing/`。独立服务端随构建输出附带 `Licenses/`，内置服构建将同一组文件放入 `StreamingAssets/ServerLicenses/`。发布时保留现有的第三方声明，并用新版本号或提交标识区分首次按新许可发布的改动。 [服务端许可说明](../overlay/ServerBuildSource/Licensing/NOTICE.md)
+
+从仍使用 MIT 根许可证的功能分支发布新的服务端代码时，先将主分支的许可说明同步到该分支，使该次发布所用的许可随代码一同可查。
+
 ## 当前验证范围
 
 - 已验证原版 APK 解包和启动图标的校验，另用现有 Windows Mono 版验证了解包和 ILSpy 反编译。

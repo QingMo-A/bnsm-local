@@ -8,6 +8,8 @@
     <DefineConstants>$(DefineConstants);BNSM_SERVER</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="../Licensing/NOTICE.md;../Licensing/MIT.txt;../Licensing/QingMo-Server-Noncommercial-1.0.txt"
+          Link="Licenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../Project/Assets/Resources/LocalStoryCatalog.json" LogicalName="LocalStoryCatalog.json" />
     <!-- One business implementation for the Windows and Android hosts. -->
     <Compile Include="../LocalServer/*.cs" Exclude="../LocalServer/Program.cs;../LocalServer/DebugApi.cs;../LocalServer/*Test.cs;../LocalServer/*Audit.cs;../LocalServer/TableExtractor.cs" Link="Business/%(Filename)%(Extension)" />

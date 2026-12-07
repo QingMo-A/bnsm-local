@@ -108,7 +108,14 @@ PluginImporter:
         assert set(changed)<= {'LocalServer/data/activities.json'},'Unexpected original catalog change: '+str(changed)
         assert current.read('LocalServer/data/activities.json')==(ROOT/'WindowsPreview/LocalServer/data/activities.json').read_bytes()
     archive.write_bytes(current_content)
+    license_dir = ROOT / 'ServerBuildSource/Licensing'
+    license_output = archive.parent / 'ServerLicenses'
+    license_output.mkdir(exist_ok=True)
+    licenses = [license_dir / name for name in ('NOTICE.md', 'MIT.txt', 'QingMo-Server-Noncommercial-1.0.txt')]
+    for source in licenses:
+        shutil.copyfile(source, license_output / source.name)
     adapters = list(HOST.glob('*.cs')) + [Path(__file__).resolve(), RESEARCH/'prepare_portable.py', RESEARCH/'Compatibility/UnityPortable.csproj']
+    adapters += licenses
     adapters += list((RESEARCH/'AssemblyIsolation').glob('*.cs'))
     for name in ['LocalAdventureDropRules', 'LocalAdventureChapter53', 'LocalCardRegistry', 'LocalHongCard', 'LocalHongEquipment', 'LocalHongRelations', 'LocalStoryChapter']:
         adapters.append(ROOT/f'Project/Assets/Scripts/Assembly-CSharp/{name}.cs')

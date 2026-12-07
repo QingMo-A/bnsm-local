@@ -19,6 +19,11 @@ SOURCE_PREFIXES = (
 ROOT_FILES = {
     "build_android_save_manager.py", "prepare_embedded_android.py",
 }
+SERVER_LICENSE_FILES = {
+    "ServerBuildSource/Licensing/NOTICE.md",
+    "ServerBuildSource/Licensing/MIT.txt",
+    "ServerBuildSource/Licensing/QingMo-Server-Noncommercial-1.0.txt",
+}
 RUNTIME_CONFIG = {
     "activities.json", "ambient-chat.json", "attendance.json", "bot-life.json",
     "gacha.json", "local-rules.json", "notices.json",
@@ -35,7 +40,7 @@ STORY_RESOURCES = {
 def standalone(path):
     ext = Path(path).suffix
     if path.startswith("ServerBuildSource/"):
-        return ext in {".cs", ".csproj", ".xml"} and Path(path).name != "TableExtractor.cs"
+        return path in SERVER_LICENSE_FILES or (ext in {".cs", ".csproj", ".xml"} and Path(path).name != "TableExtractor.cs")
     if path.startswith("AndroidSaveManager/"):
         return ext in {".java", ".xml", ".gradle"} and "/build/" not in path
     if path.startswith("WindowsPreview/LocalServer/data/"):
